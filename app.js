@@ -44,7 +44,7 @@ const POSITION_LABELS = {
   kamaec: 'inner',
 };
 
-const DATA_CACHE_NAME = 'zukanji-data-v5';
+const DATA_CACHE_NAME = 'zukanji-data-v6';
 const SPEEDS = [0.5, 1, 1.5];
 const GRID_BATCH_SIZE = 120;
 
@@ -119,6 +119,10 @@ const els = {
   componentsHint: document.getElementById('components-hint'),
   kradBlock: document.getElementById('krad-block'),
   detailKrad: document.getElementById('detail-krad'),
+  sectionWords: document.getElementById('section-words'),
+  detailWords: document.getElementById('detail-words'),
+  sectionSentences: document.getElementById('section-sentences'),
+  detailSentences: document.getElementById('detail-sentences'),
 
   btnInstall: document.getElementById('btn-install'),
   btnAbout: document.getElementById('btn-about'),
@@ -659,6 +663,7 @@ async function selectKanji(char, { updateHash = true } = {}) {
   if (!alreadyCached) {
     animator.load([], []);
     els.strokeStrip.innerHTML = '';
+    renderExamples([], [], char);
     els.stageFrame.classList.add('is-loading');
   }
 
@@ -672,18 +677,75 @@ async function selectKanji(char, { updateHash = true } = {}) {
       animator.load(strokeData.p, strokeData.t);
       renderStrokeStrip(strokeData.p, strokeData.t);
       renderVgComponents(strokeData.c || [], item);
+      renderExamples(strokeData.w || [], strokeData.ex || [], char);
       animator.replay();
     } else {
       animator.load([], []);
       els.strokeStrip.innerHTML = '';
       renderVgComponents([], item);
+      renderExamples([], [], char);
     }
   } catch (err) {
     console.error('Error loading strokes:', err);
     if (state.selectedChar === char) {
       els.stageFrame.classList.remove('is-loading');
       els.stageCaption.textContent = 'Offline — tap canvas to retry';
+      renderExamples([], [], char);
     }
+  }
+}
+
+function highlightTargetKanji(text, targetKanji) {
+  if (!targetKanji || !text.includes(targetKanji)) return escapeHtml(text);
+  return text
+    .split(targetKanji)
+    .map((part) => escapeHtml(part))
+    .join(`<span class="kanji-mark" lang="ja">${escapeHtml(targetKanji)}</span>`);
+}
+
+function renderWordRuby(word, reading, furigana, targetKanji) {
+  if (Array.isArray(furigana) && furigana.length > 0) {
+    return furigana
+      .map((seg) => {
+        const base = highlightTargetKanji(seg[0], targetKanji);
+        if (seg.length === 2 && seg[1]) {
+          return `<ruby>${base}<rt>${escapeHtml(seg[1])}</rt></ruby>`;
+        }
+        return base;
+      })
+      .join('');
+  }
+  return `<ruby>${highlightTargetKanji(word, targetKanji)}<rt>${escapeHtml(reading)}</rt></ruby>`;
+}
+
+function renderExamples(words, sentences, targetChar) {
+  if (Array.isArray(words) && words.length > 0) {
+    els.sectionWords.hidden = false;
+    els.detailWords.innerHTML = words
+      .map(([word, reading, gloss, furigana]) => {
+        const rubyHtml = renderWordRuby(word, reading, furigana, targetChar);
+        return `<div class="word-item">
+          <div class="word-ruby" lang="ja">${rubyHtml}</div>
+          <div class="word-gloss">${escapeHtml(gloss)}</div>
+        </div>`;
+      })
+      .join('');
+  } else {
+    els.sectionWords.hidden = true;
+    els.detailWords.innerHTML = '';
+  }
+
+  if (Array.isArray(sentences) && sentences.length > 0) {
+    els.sectionSentences.hidden = false;
+    els.detailSentences.innerHTML = sentences
+      .map(([jp, en]) => `<div class="sentence-item">
+        <p class="sentence-jp" lang="ja">${highlightTargetKanji(jp, targetChar)}</p>
+        <p class="sentence-en">${escapeHtml(en)}</p>
+      </div>`)
+      .join('');
+  } else {
+    els.sectionSentences.hidden = true;
+    els.detailSentences.innerHTML = '';
   }
 }
 
@@ -700,6 +762,7 @@ function closeInspector() {
   state.lockedComponentKey = null;
   els.stageFrame.classList.remove('is-loading');
   resetInspectorDragStyles();
+  renderExamples([], [], '');
   els.workspace.classList.remove('has-inspector');
   els.inspector.setAttribute('aria-hidden', 'true');
   els.inspectorBackdrop.hidden = true;
@@ -1708,8 +1771,14 @@ async function initLoad() {
     registerChunkItems(g1Meta, g1Items);
 
     els.datasetCount.textContent = `${state.meta.count.toLocaleString()} Jōyō Kanji`;
-    els.dialogVersion.textContent =
-      `Data: KANJIDIC2 ${state.meta.kanjidic2Date || state.meta.kanjidic2Version} · ${state.meta.kanjivgVersion}`;
+    const versionParts = [
+      `KANJIDIC2 ${state.meta.kanjidic2Date || state.meta.kanjidic2Version}`,
+      state.meta.kanjivgVersion,
+    ];
+    if (state.meta.jmdictDate) {
+      versionParts.push(`JMdict ${state.meta.jmdictDate}`);
+    }
+    els.dialogVersion.textContent = `Data: ${versionParts.join(' · ')}`;
 
     applyFiltersAndSort();
 

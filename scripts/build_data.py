@@ -146,8 +146,310 @@ def load_tgz_json(pattern: str) -> dict[str, Any]:
             if member.name.endswith(".json"):
                 f = tf.extractfile(member)
                 if f is not None:
-                    return json.load(f)
+                    return json.loads(f.read().decode("utf-8-sig"))
     raise ValueError(f"No JSON file found inside {matches[-1]}")
+
+
+SKIP_MISC_TAGS = {"arch", "obs", "rare", "ok", "oK", "vulg", "derog", "chn", "sl", "col"}
+SKIP_KANJI_TAGS = {"oK", "iK", "sK", "rK"}
+
+
+def is_cjk_kanji(ch: str) -> bool:
+    code = ord(ch)
+    return (0x4E00 <= code <= 0x9FFF) or (0x3400 <= code <= 0x4DBF)
+
+
+def extract_kanji_rt(target_kanji: str, furigana: list[list[str]] | None) -> str:
+    """Return the reading segment assigned to target_kanji for reading-diversity ranking."""
+    if not furigana:
+        return ""
+    for seg in furigana:
+        if len(seg) == 2 and seg[0] == target_kanji:
+            return seg[1]
+    return ""
+
+
+def build_examples_index(
+    raw_dir: str,
+    allowed_set: set[str],
+    max_words: int = 6,
+    max_sentences: int = 2,
+) -> tuple[dict[str, list[Any]], dict[str, list[Any]], dict[str, str]]:
+    """Index top common example words (with furigana) and usage sentences per kanji."""
+    jmdict_matches = sorted(glob.glob(os.path.join(raw_dir, "jmdict-examples-eng-*.tgz")))
+    if not jmdict_matches:
+        return {}, {}, {}
+
+    furigana_map: dict[tuple[str, str], list[list[str]]] = {}
+    fg_path = os.path.join(raw_dir, "JmdictFurigana.json.tar.gz")
+    fg_version = ""
+    if os.path.exists(fg_path):
+        with tarfile.open(fg_path) as tf:
+            member = next((m for m in tf.getmembers() if m.name.endswith(".json")), None)
+            if member is not None:
+                f = tf.extractfile(member)
+                if f is not None:
+                    fg_list = json.loads(f.read().decode("utf-8-sig"))
+                    for entry in fg_list:
+                        text = entry.get("text")
+                        reading = entry.get("reading")
+                        segs = entry.get("furigana") or []
+                        if not text or not reading or not segs:
+                            continue
+                        compact = [
+                            [s["ruby"], s["rt"]] if s.get("rt") else [s["ruby"]]
+                            for s in segs
+                        ]
+                        furigana_map[(text, reading)] = compact
+                    fg_version = "2.3.1+2026-11-25"
+
+    with tarfile.open(jmdict_matches[-1]) as tf:
+        member = next((m for m in tf.getmembers() if m.name.endswith(".json")), None)
+        if member is None:
+            return {}, {}, {}
+        f = tf.extractfile(member)
+        if f is None:
+            return {}, {}, {}
+        jm = json.loads(f.read().decode("utf-8-sig"))
+
+    jmdict_date = jm.get("dictDate", "")
+    jmdict_version = jm.get("version", "")
+
+    # Candidate pools keyed by kanji literal
+    word_candidates: dict[str, list[tuple[tuple[Any, ...], list[Any], str]]] = {}
+    sentence_candidates: dict[str, list[tuple[tuple[Any, ...], list[Any]]]] = {}
+
+    for word in jm.get("words") or []:
+        kanji_forms = word.get("kanji") or []
+        kana_forms = word.get("kana") or []
+        senses = word.get("sense") or []
+        if not kanji_forms or not kana_forms or not senses:
+            continue
+
+        # Skip entries whose first sense is obsolete/archaic/vulgar
+        first_sense = senses[0]
+        misc_tags = set(first_sense.get("misc") or [])
+        if misc_tags & SKIP_MISC_TAGS:
+            continue
+
+        # Build concise English gloss from first sense (1-2 glosses)
+        eng_glosses = [
+            g["text"] for g in (first_sense.get("gloss") or [])
+            if g.get("lang") == "eng" and g.get("text")
+        ]
+        if not eng_glosses:
+            continue
+        gloss_text = "; ".join(eng_glosses[:2])
+        if len(gloss_text) > 68:
+            gloss_text = eng_glosses[0]
+        if len(gloss_text) > 68:
+            gloss_text = gloss_text[:65].rstrip(" ,;-") + "…"
+
+        is_uk = "uk" in misc_tags
+
+        # Gather clean example sentences across senses
+        clean_examples: list[tuple[str, str, int]] = []
+        for sense in senses:
+            s_misc = set(sense.get("misc") or [])
+            if s_misc & SKIP_MISC_TAGS:
+                continue
+            for ex in sense.get("examples") or []:
+                sents = ex.get("sentences") or []
+                jp = next((s["text"] for s in sents if s.get("lang") == "jpn" and s.get("text")), "")
+                en = next((s["text"] for s in sents if s.get("lang") == "eng" and s.get("text")), "")
+                if not jp or not en:
+                    continue
+                jp_len = len(jp)
+                en_len = len(en)
+                if jp_len < 6 or jp_len > 48 or en_len < 8 or en_len > 140:
+                    continue
+                ideal = 1 if (8 <= jp_len <= 34 and 12 <= en_len <= 100) else 0
+                clean_examples.append((jp, en, ideal))
+
+        has_examples = 1 if clean_examples else 0
+
+        # Group target kanji found in this JMdict entry (pick best kanji form per kanji)
+        target_kanji_in_entry: dict[str, dict[str, Any]] = {}
+        sorted_kforms = sorted(
+            kanji_forms,
+            key=lambda kf: (
+                0 if kf.get("common") else 1,
+                1 if (set(kf.get("tags") or []) & SKIP_KANJI_TAGS) else 0,
+                len(kf.get("text", "")),
+            ),
+        )
+        for kf in sorted_kforms:
+            text = kf.get("text", "")
+            if not text or len(text) > 6:
+                continue
+            if set(kf.get("tags") or []) & SKIP_KANJI_TAGS:
+                continue
+            for ch in set(text):
+                if ch in allowed_set and ch not in target_kanji_in_entry:
+                    target_kanji_in_entry[ch] = kf
+
+        if not target_kanji_in_entry:
+            continue
+
+        # Sort kana forms preferring common & non-tagged readings
+        sorted_rforms = sorted(
+            kana_forms,
+            key=lambda rf: (
+                0 if rf.get("common") else 1,
+                len(rf.get("tags") or []),
+            ),
+        )
+
+        for target_ch, kf in target_kanji_in_entry.items():
+            text = kf["text"]
+            k_common = bool(kf.get("common"))
+
+            # Pick best reading applicable to this kanji form
+            chosen_rf = None
+            for rf in sorted_rforms:
+                applies = rf.get("appliesToKanji") or ["*"]
+                if "*" in applies or text in applies:
+                    chosen_rf = rf
+                    break
+            if chosen_rf is None:
+                continue
+
+            reading = chosen_rf.get("text", "")
+            r_common = bool(chosen_rf.get("common"))
+            if not reading:
+                continue
+
+            # Require at least one common flag or a clean example so obscure entries don't dominate
+            if not k_common and not r_common and not has_examples:
+                continue
+
+            other_kanji = [c for c in text if is_cjk_kanji(c)]
+            joyo_only = all(c in allowed_set for c in other_kanji)
+            length = len(text)
+            len_score = 3 if length == 2 else (2 if length in (1, 3) else (1 if length == 4 else 0))
+
+            fg = furigana_map.get((text, reading))
+            is_common_int = 1 if (k_common and r_common) else 0
+
+            # Higher tuple is better
+            score = (
+                1 if k_common else 0,
+                1 if r_common else 0,
+                1 if joyo_only else 0,
+                0 if is_uk else 1,
+                has_examples,
+                len_score,
+                -length,
+            )
+
+            word_record: list[Any] = [text, reading, gloss_text, fg, is_common_int]
+            rt_key = extract_kanji_rt(target_ch, fg)
+            word_candidates.setdefault(target_ch, []).append((score, word_record, rt_key))
+
+            # Register example sentences containing target_ch directly
+            if clean_examples:
+                for jp, en, ideal in clean_examples[:2]:
+                    if target_ch not in jp:
+                        continue
+                    sent_score = (
+                        1 if k_common else 0,
+                        ideal,
+                        1 if joyo_only else 0,
+                        1 if (text in jp) else 0,
+                        -abs(len(jp) - 18),
+                    )
+                    sentence_candidates.setdefault(target_ch, []).append(
+                        (sent_score, [jp, en, text])
+                    )
+
+    # Select up to max_words per kanji with reading diversity (common words always prioritized first)
+    words_by_kanji: dict[str, list[Any]] = {}
+    top_words_set: dict[str, set[str]] = {}
+    for ch, cands in word_candidates.items():
+        cands.sort(key=lambda x: x[0], reverse=True)
+        chosen: list[list[Any]] = []
+        seen_texts: set[str] = set()
+        seen_rts: set[str] = set()
+        deferred_common: list[list[Any]] = []
+        deferred_uncommon: list[list[Any]] = []
+
+        # Pass 1: unique readings among common entries (with furigana)
+        for _score, rec, rt_key in cands:
+            wtext = rec[0]
+            if wtext in seen_texts:
+                continue
+            is_common = rec[4] == 1
+            if is_common and rt_key and rt_key not in seen_rts:
+                seen_texts.add(wtext)
+                seen_rts.add(rt_key)
+                chosen.append(rec)
+                if len(chosen) >= max_words:
+                    break
+            elif is_common:
+                deferred_common.append(rec)
+            else:
+                deferred_uncommon.append(rec)
+
+        # Pass 2: fill remaining slots from remaining common words before uncommon ones
+        for pool in (deferred_common, deferred_uncommon):
+            if len(chosen) >= max_words:
+                break
+            for rec in pool:
+                if rec[0] in seen_texts:
+                    continue
+                seen_texts.add(rec[0])
+                chosen.append(rec)
+                if len(chosen) >= max_words:
+                    break
+
+        if chosen:
+            words_by_kanji[ch] = chosen
+            top_words_set[ch] = {r[0] for r in chosen}
+
+    # Select up to max_sentences distinct usage sentences per kanji
+    sentences_by_kanji: dict[str, list[Any]] = {}
+    for ch, cands in sentence_candidates.items():
+        preferred = top_words_set.get(ch, set())
+        cands.sort(
+            key=lambda x: (1 if x[1][2] in preferred else 0, x[0]),
+            reverse=True,
+        )
+        chosen_s: list[list[Any]] = []
+        seen_jp: set[str] = set()
+        seen_w: set[str] = set()
+        fallback_s: list[list[Any]] = []
+
+        for _score, srec in cands:
+            jp, _en, wtext = srec
+            if jp in seen_jp:
+                continue
+            if wtext in seen_w:
+                fallback_s.append(srec)
+                continue
+            seen_jp.add(jp)
+            seen_w.add(wtext)
+            chosen_s.append(srec)
+            if len(chosen_s) >= max_sentences:
+                break
+
+        if len(chosen_s) < max_sentences:
+            for srec in fallback_s:
+                if srec[0] in seen_jp:
+                    continue
+                seen_jp.add(srec[0])
+                chosen_s.append(srec)
+                if len(chosen_s) >= max_sentences:
+                    break
+
+        if chosen_s:
+            sentences_by_kanji[ch] = chosen_s
+
+    ex_meta = {
+        "jmdictDate": jmdict_date,
+        "jmdictVersion": jmdict_version,
+        "furiganaVersion": fg_version,
+    }
+    return words_by_kanji, sentences_by_kanji, ex_meta
 
 
 def parse_kanjivg(xml_gz_path: str, allowed_chars: set[str]) -> dict[str, dict[str, Any]]:
@@ -272,6 +574,7 @@ def build(raw_dir: str, out_dir: str, include_all: bool = False) -> None:
 
     allowed_set = {c["literal"] for c in selected_chars}
     vg_data = parse_kanjivg(vg_path, allowed_set)
+    words_by_kanji, sentences_by_kanji, ex_meta = build_examples_index(raw_dir, allowed_set)
 
     # Sort naturally: Grade 1..6 -> Grade 8 -> Others, then by stroke count, then frequency
     def sort_key(entry: dict[str, Any]) -> tuple[int, int, int, int]:
@@ -286,6 +589,8 @@ def build(raw_dir: str, out_dir: str, include_all: bool = False) -> None:
     buckets: dict[str, dict[str, Any]] = {f"{i:02x}": {} for i in range(STROKE_SHARD_COUNT)}
 
     total_count = 0
+    with_words = 0
+    with_sentences = 0
     for entry in selected_chars:
         lit = entry["literal"]
         if lit not in vg_data:
@@ -351,8 +656,16 @@ def build(raw_dir: str, out_dir: str, include_all: bool = False) -> None:
         kanji_by_grade.setdefault(grade, []).append(record)
         total_count += 1
 
+        shard_entry = dict(vg_entry)
+        if lit in words_by_kanji:
+            shard_entry["w"] = words_by_kanji[lit]
+            with_words += 1
+        if lit in sentences_by_kanji:
+            shard_entry["ex"] = sentences_by_kanji[lit]
+            with_sentences += 1
+
         bucket_key = f"{ord(lit) % STROKE_SHARD_COUNT:02x}"
-        buckets[bucket_key][lit] = vg_entry
+        buckets[bucket_key][lit] = shard_entry
 
     out_path = Path(out_dir)
     chunks_dir = out_path / "chunks"
@@ -461,6 +774,7 @@ def build(raw_dir: str, out_dir: str, include_all: bool = False) -> None:
             "strokeShards": STROKE_SHARD_COUNT,
             "gradeCounts": grade_counts,
             "chunks": chunk_manifest,
+            **ex_meta,
         },
         "chars": all_chars,
         "radicals": {str(num): list(val) for num, val in KANGXI_RADICALS.items()},
@@ -482,12 +796,13 @@ def build(raw_dir: str, out_dir: str, include_all: bool = False) -> None:
 
     zero_strokes = [c for c in components_out if c[2] == 0]
     print(f"Built {total_count} kanji across {len(chunk_manifest)} chunks + {STROKE_SHARD_COUNT} stroke shards")
+    print(f"  examples coverage: {with_words}/{total_count} with words ({with_words/total_count*100:.1f}%), {with_sentences}/{total_count} with sentences ({with_sentences/total_count*100:.1f}%)")
     print(f"  components catalog: {len(components_out)} entries ({len(zero_strokes)} with 0 strokes)")
     print(f"  data/meta.json: {len(meta_bytes)/1024:.1f} KB raw ({len(gzip.compress(meta_bytes))/1024:.1f} KB gzip)")
     for c in chunk_manifest:
         cb = (chunks_dir / f"{c['id']}.json").read_bytes()
         print(f"  data/chunks/{c['id']}.json ({c['count']} kanji): {len(cb)/1024:.1f} KB raw ({len(gzip.compress(cb))/1024:.1f} KB gzip)")
-    print(f"  data/strokes/00..3f.json: {total_stroke_bytes/1024:.1f} KB total | avg {total_stroke_bytes/STROKE_SHARD_COUNT/1024:.1f} KB raw ({total_stroke_gz/STROKE_SHARD_COUNT/1024:.1f} KB gzip)")
+    print(f"  data/strokes/00..3f.json: {total_stroke_bytes/1024:.1f} KB raw ({total_stroke_gz/1024:.1f} KB gzip) total | avg {total_stroke_bytes/STROKE_SHARD_COUNT/1024:.1f} KB raw ({total_stroke_gz/STROKE_SHARD_COUNT/1024:.1f} KB gzip)")
 
 
 def main() -> None:

@@ -298,6 +298,24 @@
             <div class="krad-chips" id="detail-krad"></div>
           </div>
         </section>
+
+        <!-- Example Words -->
+        <section class="detail-section" id="section-words" aria-labelledby="heading-words" hidden>
+          <div class="section-header-row">
+            <h2 class="section-label" id="heading-words">Example Words</h2>
+            <span class="section-hint">JMdict</span>
+          </div>
+          <div class="words-list" id="detail-words"></div>
+        </section>
+
+        <!-- Usage Examples -->
+        <section class="detail-section" id="section-sentences" aria-labelledby="heading-sentences" hidden>
+          <div class="section-header-row">
+            <h2 class="section-label" id="heading-sentences">Usage Examples</h2>
+            <span class="section-hint">Tatoeba</span>
+          </div>
+          <div class="sentences-list" id="detail-sentences"></div>
+        </section>
       </div>
     </aside>
   </div>
@@ -314,12 +332,12 @@
     <div class="dialog-body">
       <p>
         ZuKanji is a fast, offline-ready kanji explorer covering all <strong>2,136 Jōyō kanji</strong>
-        with animated Japanese stroke order, interactive component breakdown, readings, and meanings.
+        with animated Japanese stroke order, interactive component breakdown, readings, meanings, example words, and usage sentences.
       </p>
 
       <h3>Offline Storage</h3>
       <div class="offline-box">
-        <p class="offline-desc">Grades and stroke animations are cached automatically as you browse. You can also save all 2,136 kanji at once for offline use (~1.1 MB).</p>
+        <p class="offline-desc">Grades, strokes, and examples are cached automatically as you browse. You can also save all 2,136 kanji at once for offline use (~1.7 MB).</p>
         <div class="offline-actions">
           <button type="button" id="btn-offline-sync" class="btn-secondary">Download all for offline</button>
           <span class="offline-status" id="offline-sync-status"></span>
@@ -342,11 +360,23 @@
           &copy; Ulrich Apel (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>).
         </li>
         <li>
-          <strong>Readings, meanings &amp; metadata:</strong>
-          <a href="https://www.edrdg.org/wiki/KANJIDIC_Project.html" target="_blank" rel="noopener">KANJIDIC2</a>
-          &amp; <a href="https://www.edrdg.org/krad/kradinf.html" target="_blank" rel="noopener">KRADFILE</a>
+          <strong>Readings, meanings &amp; vocabulary:</strong>
+          <a href="https://www.edrdg.org/wiki/KANJIDIC_Project.html" target="_blank" rel="noopener">KANJIDIC2</a>,
+          <a href="https://www.edrdg.org/krad/kradinf.html" target="_blank" rel="noopener">KRADFILE</a>
+          &amp; <a href="https://www.edrdg.org/wiki/JMdict-EDICT_Dictionary_Project.html" target="_blank" rel="noopener">JMdict</a>
           by EDRDG (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>),
           JSON via <a href="https://github.com/scriptin/jmdict-simplified" target="_blank" rel="noopener">jmdict-simplified</a>.
+        </li>
+        <li>
+          <strong>Furigana alignment:</strong>
+          <a href="https://github.com/Doublevil/JmdictFurigana" target="_blank" rel="noopener">JmdictFurigana</a>
+          by Doublevil (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>).
+        </li>
+        <li>
+          <strong>Usage example sentences:</strong>
+          <a href="https://tatoeba.org/en/" target="_blank" rel="noopener">Tatoeba</a> /
+          <a href="https://www.edrdg.org/wiki/Tanaka_Corpus.html" target="_blank" rel="noopener">Tanaka Corpus</a>
+          (<a href="https://creativecommons.org/licenses/by/2.0/fr/" target="_blank" rel="noopener">CC BY 2.0 FR</a>).
         </li>
       </ul>
       <p class="dialog-version" id="dialog-version"></p>
