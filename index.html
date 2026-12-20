@@ -85,11 +85,18 @@
       </div>
 
       <div class="filter-meta">
-        <div id="active-component-chip" class="active-chip" hidden>
-          <span class="active-chip-label">Component</span>
-          <span class="active-chip-glyph" id="active-component-glyph"></span>
-          <button type="button" id="clear-component-filter" class="active-chip-clear" aria-label="Remove component filter">&times;</button>
-        </div>
+        <button
+          type="button"
+          id="btn-component-picker"
+          class="filter-pill filter-pill-components"
+          aria-expanded="false"
+          aria-controls="component-picker"
+        >
+          <span>Components</span>
+          <span id="component-picker-badge" class="picker-count-badge" hidden>0</span>
+        </button>
+
+        <div id="active-component-chips" class="active-chips" hidden aria-label="Active component filters"></div>
 
         <label class="sort-wrap" for="sort-select">
           <span class="sr-only">Sort kanji</span>
@@ -104,6 +111,33 @@
       </div>
     </nav>
   </header>
+
+  <section class="component-picker" id="component-picker" hidden aria-label="Filter kanji by visual components">
+    <div class="component-picker-inner">
+      <div class="picker-header">
+        <div class="picker-stroke-tabs" id="picker-stroke-tabs" role="tablist" aria-label="Filter components by stroke count">
+          <button type="button" class="picker-stroke-tab is-active" data-strokes="all" role="tab" aria-selected="true">All</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="1" role="tab" aria-selected="false">1</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="2" role="tab" aria-selected="false">2</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="3" role="tab" aria-selected="false">3</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="4" role="tab" aria-selected="false">4</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="5" role="tab" aria-selected="false">5</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="6" role="tab" aria-selected="false">6</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="7" role="tab" aria-selected="false">7</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="8" role="tab" aria-selected="false">8</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="9+" role="tab" aria-selected="false">9+</button>
+        </div>
+
+        <div class="picker-actions">
+          <span class="picker-status" id="picker-status" aria-live="polite">Select one or more parts to narrow kanji</span>
+          <button type="button" id="btn-picker-clear" class="picker-link-btn" hidden>Clear</button>
+          <button type="button" id="btn-picker-close" class="picker-done-btn">Done</button>
+        </div>
+      </div>
+
+      <div class="picker-grid" id="picker-grid" role="group" aria-label="Kanji visual components"></div>
+    </div>
+  </section>
 
   <div class="workspace" id="workspace">
     <main class="grid-column" id="main-content">

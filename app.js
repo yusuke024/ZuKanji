@@ -26,6 +26,7 @@ const KRAD_DISPLAY_MAP = {
   買: '罒',
   疔: '疒',
   禹: '禸',
+  滴: '啇',
 };
 
 const POSITION_LABELS = {
@@ -43,7 +44,7 @@ const POSITION_LABELS = {
   kamaec: 'inner',
 };
 
-const DATA_CACHE_NAME = 'zukanji-data-v4';
+const DATA_CACHE_NAME = 'zukanji-data-v5';
 const SPEEDS = [0.5, 1, 1.5];
 const GRID_BATCH_SIZE = 120;
 
@@ -56,9 +57,15 @@ const els = {
   searchInput: document.getElementById('search-input'),
   searchClear: document.getElementById('search-clear'),
   gradeFilters: document.getElementById('grade-filters'),
-  activeComponentChip: document.getElementById('active-component-chip'),
-  activeComponentGlyph: document.getElementById('active-component-glyph'),
-  clearComponentFilter: document.getElementById('clear-component-filter'),
+  btnComponentPicker: document.getElementById('btn-component-picker'),
+  componentPickerBadge: document.getElementById('component-picker-badge'),
+  activeComponentChips: document.getElementById('active-component-chips'),
+  componentPicker: document.getElementById('component-picker'),
+  pickerStrokeTabs: document.getElementById('picker-stroke-tabs'),
+  pickerStatus: document.getElementById('picker-status'),
+  btnPickerClear: document.getElementById('btn-picker-clear'),
+  btnPickerClose: document.getElementById('btn-picker-close'),
+  pickerGrid: document.getElementById('picker-grid'),
   sortSelect: document.getElementById('sort-select'),
   resultCount: document.getElementById('result-count'),
   workspace: document.getElementById('workspace'),
@@ -124,6 +131,7 @@ const els = {
 const state = {
   meta: null,
   radicals: {},
+  componentsCatalog: [], // [{ raw, display, strokes, label }]
   chunksManifest: [],
   loadedChunkIds: new Set(),
   chunkPromises: new Map(),
@@ -136,7 +144,9 @@ const state = {
   inFlightJson: new Map(),
 
   gradeFilter: 'all',
-  componentFilter: null, // { glyph, display }
+  selectedComponents: [], // [{ glyph, display }]
+  pickerOpen: false,
+  pickerStrokeFilter: 'all',
   searchQuery: '',
   sortBy: 'grade',
 
@@ -180,10 +190,11 @@ async function cachedFetchJson(url, timeoutMs = 15000) {
   }
 
   const task = (async () => {
-    // 1. Check Cache Storage first for instant repeat/offline loads
+    // 1. Check current DATA_CACHE_NAME only (avoid returning stale JSON from old cache versions)
     if ('caches' in window) {
       try {
-        const cached = await caches.match(url);
+        const cache = await caches.open(DATA_CACHE_NAME);
+        const cached = await cache.match(url);
         if (cached && cached.ok) {
           const data = await cached.json();
           state.jsonCache.set(url, data);
@@ -430,7 +441,7 @@ function updateGridFooter() {
     return;
   }
 
-  if (unloaded.length && !state.searchQuery.trim() && !state.componentFilter && state.sortBy === 'grade') {
+  if (unloaded.length && !state.searchQuery.trim() && state.selectedComponents.length === 0 && state.sortBy === 'grade') {
     const nextChunk = unloaded[0];
     const totalExpected = state.gradeFilter === 'all'
       ? (state.meta?.count || state.filtered.length)
@@ -452,7 +463,7 @@ function updateResultCountLabel() {
   const isUnfilteredAll =
     state.gradeFilter === 'all' &&
     !state.searchQuery.trim() &&
-    !state.componentFilter &&
+    state.selectedComponents.length === 0 &&
     state.sortBy === 'grade';
 
   if (state.isLoadingAll) {
@@ -464,26 +475,31 @@ function updateResultCountLabel() {
   }
 }
 
+function itemMatchesComponent(item, comp) {
+  const target = comp.glyph;
+  const targetDisplay = comp.display;
+  const inKrad = (item.krad || []).some(
+    (g) => g === target || normalizeKradDisplay(g) === targetDisplay
+  );
+  if (inKrad) return true;
+  const inVg = (item.vg || []).includes(target) || (item.vg || []).includes(targetDisplay);
+  if (inVg) return true;
+  return item.k === target || item.k === targetDisplay;
+}
+
 function applyFiltersAndSort({ preserveScroll = false } = {}) {
   const q = state.searchQuery.trim().toLowerCase();
   const qHira = katakanaToHiragana(q);
   const grade = state.gradeFilter;
-  const comp = state.componentFilter;
+  const comps = state.selectedComponents;
 
   const matched = state.allKanji.filter((item) => {
     if (grade !== 'all' && String(item.g) !== grade) {
       return false;
     }
 
-    if (comp) {
-      const target = comp.glyph;
-      const targetDisplay = comp.display;
-      const inKrad = (item.krad || []).some(
-        (g) => g === target || normalizeKradDisplay(g) === targetDisplay
-      );
-      const inVg = (item.vg || []).includes(target) || (item.vg || []).includes(targetDisplay);
-      const isSelf = item.k === target || item.k === targetDisplay;
-      if (!inKrad && !inVg && !isSelf) return false;
+    if (comps.length > 0 && !comps.every((c) => itemMatchesComponent(item, c))) {
+      return false;
     }
 
     if (q) {
@@ -518,7 +534,7 @@ function applyFiltersAndSort({ preserveScroll = false } = {}) {
     preserveScroll &&
     state.sortBy === 'grade' &&
     !q &&
-    !comp &&
+    comps.length === 0 &&
     state.renderedCount > 0 &&
     matched.length > state.renderedCount &&
     els.grid.children.length === state.renderedCount;
@@ -536,6 +552,9 @@ function applyFiltersAndSort({ preserveScroll = false } = {}) {
   updateResultCountLabel();
   updateGridFooter();
   updateNavButtons();
+  if (state.pickerOpen) {
+    updateComponentPickerStates();
+  }
 }
 
 function createTileElement(item) {
@@ -903,34 +922,231 @@ function renderVgComponents(components, item) {
   els.detailVgComponents.appendChild(frag);
 }
 
-async function setComponentFilter(rawGlyph, displayGlyph = normalizeKradDisplay(rawGlyph)) {
-  state.componentFilter = { glyph: rawGlyph, display: displayGlyph };
-  els.activeComponentGlyph.textContent = displayGlyph;
-  els.activeComponentChip.hidden = false;
+function isComponentSelected(rawGlyph, displayGlyph) {
+  return state.selectedComponents.some(
+    (c) => c.glyph === rawGlyph || c.display === displayGlyph
+  );
+}
+
+function renderActiveComponentChips() {
+  const comps = state.selectedComponents;
+  const count = comps.length;
+
+  els.btnComponentPicker.classList.toggle('is-active', state.pickerOpen || count > 0);
+  els.componentPickerBadge.hidden = count === 0;
+  els.componentPickerBadge.textContent = String(count);
+  els.btnPickerClear.hidden = count === 0;
+
+  if (count === 0) {
+    els.activeComponentChips.hidden = true;
+    els.activeComponentChips.innerHTML = '';
+    return;
+  }
+
+  els.activeComponentChips.hidden = false;
+  const chipsHtml = comps
+    .map(
+      (c) => `<span class="active-chip">
+        <span class="active-chip-glyph" lang="ja">${escapeHtml(c.display)}</span>
+        <button type="button" class="active-chip-clear" data-remove-comp="${escapeHtml(c.display)}" aria-label="Remove component ${escapeHtml(c.display)}">&times;</button>
+      </span>`
+    )
+    .join('');
+  const resetHtml = count >= 2
+    ? '<button type="button" class="active-chips-reset" data-clear-all-comps="true">Clear</button>'
+    : '';
+  els.activeComponentChips.innerHTML = chipsHtml + resetHtml;
+}
+
+function renderComponentPicker() {
+  const filter = state.pickerStrokeFilter;
+  const items = state.componentsCatalog.filter((c) => {
+    if (filter === 'all') return true;
+    if (filter === '9+') return c.strokes >= 9;
+    return String(c.strokes) === filter;
+  });
+
+  const showStrokeTags = filter === 'all' || filter === '9+';
+  let lastStroke = -1;
+  const frag = document.createDocumentFragment();
+
+  items.forEach((c) => {
+    if (showStrokeTags && c.strokes !== lastStroke) {
+      lastStroke = c.strokes;
+      const tag = document.createElement('span');
+      tag.className = 'picker-stroke-tag';
+      tag.textContent = String(c.strokes);
+      tag.setAttribute('aria-label', `${c.strokes} strokes`);
+      frag.appendChild(tag);
+    }
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'comp-pick-btn';
+    btn.dataset.raw = c.raw;
+    btn.dataset.display = c.display;
+    btn.dataset.label = c.label;
+    btn.setAttribute('lang', 'ja');
+    btn.setAttribute('aria-pressed', String(isComponentSelected(c.raw, c.display)));
+    btn.textContent = c.display;
+    frag.appendChild(btn);
+  });
+
+  els.pickerGrid.innerHTML = '';
+  els.pickerGrid.appendChild(frag);
+  updateComponentPickerStates();
+}
+
+function updateComponentPickerStates() {
+  if (!state.pickerOpen) return;
+
+  // Tally how many currently matching kanji contain each component (live AND narrowing)
+  const countsByDisplay = new Map();
+  const candidates = state.filtered;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const item = candidates[i];
+    const seen = new Set();
+    const krad = item.krad || [];
+    for (let j = 0; j < krad.length; j++) {
+      seen.add(normalizeKradDisplay(krad[j]));
+    }
+    const vg = item.vg || [];
+    for (let j = 0; j < vg.length; j++) {
+      seen.add(vg[j]);
+    }
+    seen.add(item.k);
+    for (const g of seen) {
+      countsByDisplay.set(g, (countsByDisplay.get(g) || 0) + 1);
+    }
+  }
+
+  let availableCount = 0;
+  const buttons = els.pickerGrid.querySelectorAll('.comp-pick-btn');
+  buttons.forEach((btn) => {
+    const raw = btn.dataset.raw;
+    const display = btn.dataset.display;
+    const label = btn.dataset.label || display;
+    const selected = isComponentSelected(raw, display);
+    const matchCount = countsByDisplay.get(display) || (raw !== display ? countsByDisplay.get(raw) || 0 : 0);
+    const disabled = !selected && matchCount === 0;
+
+    if (!disabled) availableCount += 1;
+    btn.classList.toggle('is-selected', selected);
+    btn.classList.toggle('is-disabled', disabled);
+    btn.disabled = disabled;
+    btn.setAttribute('aria-pressed', String(selected));
+    btn.title = selected
+      ? `${display}${label ? ` · ${label}` : ''} (selected — tap to remove)`
+      : `${display}${label ? ` · ${label}` : ''} (${matchCount} matching)`;
+  });
+
+  if (state.isLoadingAll) {
+    els.pickerStatus.textContent = 'Loading full kanji index…';
+  } else if (state.selectedComponents.length > 0) {
+    els.pickerStatus.textContent = `${candidates.length.toLocaleString()} matching · ${availableCount} parts available`;
+  } else {
+    els.pickerStatus.textContent = 'Select one or more parts to narrow kanji';
+  }
+}
+
+async function openComponentPicker() {
+  state.pickerOpen = true;
+  els.componentPicker.hidden = false;
+  els.btnComponentPicker.setAttribute('aria-expanded', 'true');
+  renderActiveComponentChips();
+  renderComponentPicker();
+
+  if (state.loadedChunkIds.size < state.chunksManifest.length) {
+    els.pickerStatus.textContent = 'Loading full kanji index…';
+    await ensureAllChunksLoaded(() => {
+      applyFiltersAndSort();
+      updateComponentPickerStates();
+    });
+    applyFiltersAndSort();
+    updateComponentPickerStates();
+  }
+}
+
+function closeComponentPicker() {
+  state.pickerOpen = false;
+  els.componentPicker.hidden = true;
+  els.btnComponentPicker.setAttribute('aria-expanded', 'false');
+  renderActiveComponentChips();
+}
+
+function toggleComponentPicker() {
+  if (state.pickerOpen) {
+    closeComponentPicker();
+  } else {
+    openComponentPicker();
+  }
+}
+
+async function toggleComponentFilter(rawGlyph, displayGlyph = normalizeKradDisplay(rawGlyph), { scrollToTop = false } = {}) {
+  const existingIdx = state.selectedComponents.findIndex(
+    (c) => c.glyph === rawGlyph || c.display === displayGlyph
+  );
+  if (existingIdx !== -1) {
+    state.selectedComponents.splice(existingIdx, 1);
+  } else {
+    state.selectedComponents.push({ glyph: rawGlyph, display: displayGlyph });
+  }
+
+  renderActiveComponentChips();
+  applyFiltersAndSort();
+
+  if (scrollToTop) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  if (state.loadedChunkIds.size < state.chunksManifest.length) {
+    await ensureAllChunksLoaded(() => {
+      applyFiltersAndSort();
+      updateComponentPickerStates();
+    });
+    applyFiltersAndSort();
+  }
+}
+
+async function addComponentFilter(rawGlyph, displayGlyph = normalizeKradDisplay(rawGlyph)) {
+  if (!isComponentSelected(rawGlyph, displayGlyph)) {
+    state.selectedComponents.push({ glyph: rawGlyph, display: displayGlyph });
+  }
+  renderActiveComponentChips();
   applyFiltersAndSort();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   if (window.innerWidth < 960) {
     closeInspector();
   }
-  // Load remaining grades so component matches span all 2,136 kanji
-  await ensureAllChunksLoaded(() => applyFiltersAndSort());
+  if (state.loadedChunkIds.size < state.chunksManifest.length) {
+    await ensureAllChunksLoaded(() => {
+      applyFiltersAndSort();
+      updateComponentPickerStates();
+    });
+    applyFiltersAndSort();
+  }
+}
+
+function removeComponentFilter(displayGlyph) {
+  state.selectedComponents = state.selectedComponents.filter((c) => c.display !== displayGlyph);
+  renderActiveComponentChips();
   applyFiltersAndSort();
 }
 
-function clearComponentFilter() {
-  state.componentFilter = null;
-  els.activeComponentChip.hidden = true;
+function clearComponentFilters() {
+  state.selectedComponents = [];
+  renderActiveComponentChips();
   applyFiltersAndSort();
 }
 
 function resetAllFilters() {
   state.gradeFilter = 'all';
-  state.componentFilter = null;
+  state.selectedComponents = [];
   state.searchQuery = '';
   els.searchInput.value = '';
   els.searchClear.hidden = true;
   els.searchWrap.classList.remove('has-value');
-  els.activeComponentChip.hidden = true;
 
   els.gradeFilters.querySelectorAll('.filter-pill').forEach((pill) => {
     const active = pill.dataset.grade === 'all';
@@ -938,6 +1154,7 @@ function resetAllFilters() {
     pill.setAttribute('aria-selected', String(active));
   });
 
+  renderActiveComponentChips();
   applyFiltersAndSort();
 }
 
@@ -1015,7 +1232,7 @@ function bindEvents() {
       if (!entries.some((e) => e.isIntersecting)) return;
       if (state.renderedCount < state.filtered.length) {
         renderNextBatch();
-      } else if (!state.searchQuery.trim() && !state.componentFilter && state.sortBy === 'grade') {
+      } else if (!state.searchQuery.trim() && state.selectedComponents.length === 0 && state.sortBy === 'grade') {
         loadNextChunkInOrder();
       }
     },
@@ -1085,7 +1302,40 @@ function bindEvents() {
     }
   });
 
-  els.clearComponentFilter.addEventListener('click', clearComponentFilter);
+  // Multi-component picker & active chips
+  els.btnComponentPicker.addEventListener('click', toggleComponentPicker);
+  els.btnPickerClose.addEventListener('click', closeComponentPicker);
+  els.btnPickerClear.addEventListener('click', clearComponentFilters);
+
+  els.pickerStrokeTabs.addEventListener('click', (e) => {
+    const tab = e.target.closest('.picker-stroke-tab');
+    if (!tab) return;
+    state.pickerStrokeFilter = tab.dataset.strokes;
+    els.pickerStrokeTabs.querySelectorAll('.picker-stroke-tab').forEach((t) => {
+      const active = t === tab;
+      t.classList.toggle('is-active', active);
+      t.setAttribute('aria-selected', String(active));
+    });
+    renderComponentPicker();
+  });
+
+  els.pickerGrid.addEventListener('click', (e) => {
+    const btn = e.target.closest('.comp-pick-btn');
+    if (!btn || btn.disabled) return;
+    toggleComponentFilter(btn.dataset.raw, btn.dataset.display);
+  });
+
+  els.activeComponentChips.addEventListener('click', (e) => {
+    const removeBtn = e.target.closest('[data-remove-comp]');
+    if (removeBtn) {
+      removeComponentFilter(removeBtn.dataset.removeComp);
+      return;
+    }
+    if (e.target.closest('[data-clear-all-comps]')) {
+      clearComponentFilters();
+    }
+  });
+
   els.btnResetEmpty.addEventListener('click', resetAllFilters);
 
   els.sortSelect.addEventListener('change', async () => {
@@ -1143,7 +1393,7 @@ function bindEvents() {
     const filterBtn = e.target.closest('[data-filter-comp]');
     if (filterBtn) {
       const glyph = filterBtn.dataset.filterComp;
-      setComponentFilter(glyph, glyph);
+      addComponentFilter(glyph, glyph);
       return;
     }
 
@@ -1155,7 +1405,7 @@ function bindEvents() {
 
     const kradChip = e.target.closest('.krad-chip');
     if (kradChip) {
-      setComponentFilter(kradChip.dataset.kradRaw, kradChip.dataset.kradDisplay);
+      addComponentFilter(kradChip.dataset.kradRaw, kradChip.dataset.kradDisplay);
     }
   });
 
@@ -1188,6 +1438,8 @@ function bindEvents() {
         els.aboutDialog.close();
       } else if (state.selectedChar) {
         closeInspector();
+      } else if (state.pickerOpen) {
+        closeComponentPicker();
       } else if (document.activeElement === els.searchInput) {
         els.searchInput.blur();
       }
@@ -1276,6 +1528,12 @@ async function initLoad() {
 
     state.meta = metaPayload.meta;
     state.radicals = metaPayload.radicals || {};
+    state.componentsCatalog = (metaPayload.components || []).map(([raw, display, strokes, label]) => ({
+      raw,
+      display,
+      strokes,
+      label,
+    }));
     state.allCharsSet = new Set(Array.from(metaPayload.chars || ''));
     state.chunksManifest = metaPayload.meta.chunks || [];
     state.strokeShardCount = metaPayload.meta.strokeShards || 64;

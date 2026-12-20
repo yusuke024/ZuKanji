@@ -87,6 +87,55 @@ KANGXI_RADICALS: dict[int, tuple[str, str]] = {
     213: ("龜", "turtle"), 214: ("龠", "flute"),
 }
 
+# KRADFILE EUC-JP stand-in glyphs mapped to recognizable radical glyphs
+KRAD_DISPLAY_MAP: dict[str, str] = {
+    "化": "亻", "个": "𠆢", "并": "丷", "刈": "刂", "込": "⻌", "尚": "⺌",
+    "忙": "忄", "扎": "扌", "汁": "氵", "犯": "犭", "艾": "艹", "邦": "⻏",
+    "阡": "⻖", "老": "耂", "杰": "灬", "礼": "礻", "初": "衤", "買": "罒",
+    "疔": "疒", "禹": "禸", "滴": "啇",
+}
+
+# Exact Japanese stroke counts for katakana/variant KRADFILE components
+KRAD_STROKE_OVERRIDE: dict[str, int] = {
+    "｜": 1, "ノ": 1,
+    "ハ": 2, "マ": 2, "ユ": 2, "个": 2, "并": 2, "刈": 2, "化": 2,
+    "ヨ": 3, "尚": 3, "忙": 3, "扎": 3, "汁": 3, "犯": 3, "艾": 3, "込": 3, "邦": 3, "阡": 3,
+    "杰": 4, "老": 4, "礼": 4,
+    "初": 5, "疔": 5, "禹": 5, "買": 5,
+    "滴": 11,
+}
+
+# Concise English labels for special radical forms & stand-ins
+KRAD_LABELS: dict[str, str] = {
+    "亻": "person (left)",
+    "氵": "water (left)",
+    "扌": "hand (left)",
+    "忄": "heart (left)",
+    "犭": "animal (left)",
+    "艹": "grass (top)",
+    "⻌": "road / walk",
+    "⻏": "city (right)",
+    "⻖": "mound (left)",
+    "刂": "knife (right)",
+    "灬": "fire (bottom)",
+    "礻": "spirit (left)",
+    "衤": "clothes (left)",
+    "疒": "sickness",
+    "罒": "net (top)",
+    "耂": "old (top)",
+    "𠆢": "umbrella / person",
+    "丷": "horns",
+    "⺌": "small (top)",
+    "禸": "track",
+    "啇": "stem / base",
+    "｜": "vertical line",
+    "ノ": "diagonal slash",
+    "ハ": "eight / legs",
+    "マ": "katakana ma",
+    "ユ": "katakana yu",
+    "ヨ": "snout",
+}
+
 
 def load_tgz_json(pattern: str) -> dict[str, Any]:
     matches = sorted(glob.glob(pattern))
@@ -355,7 +404,53 @@ def build(raw_dir: str, out_dir: str, include_all: bool = False) -> None:
             })
             order_cursor += len(sub_items)
 
-    # Emit tiny meta.json (radicals + chunk manifest + compact char list)
+    # Build quick lookup maps from KANJIDIC2 & KANGXI_RADICALS for component metadata
+    kd_strokes: dict[str, int] = {}
+    kd_meaning: dict[str, str] = {}
+    for entry in kd["characters"]:
+        lit = entry["literal"]
+        sc = entry["misc"].get("strokeCounts") or []
+        if sc:
+            kd_strokes[lit] = sc[0]
+        for grp in (entry.get("readingMeaning") or {}).get("groups") or []:
+            for m in grp.get("meanings") or []:
+                if m.get("lang") == "en" and m.get("value"):
+                    kd_meaning[lit] = m["value"]
+                    break
+            if lit in kd_meaning:
+                break
+    kangxi_meaning: dict[str, str] = {glyph: name for glyph, name in KANGXI_RADICALS.values()}
+
+    # Count unique KRADFILE components across selected kanji
+    comp_counts: dict[str, int] = {}
+    for grade_items in kanji_by_grade.values():
+        for rec in grade_items:
+            for raw_comp in set(rec.get("krad") or []):
+                comp_counts[raw_comp] = comp_counts.get(raw_comp, 0) + 1
+
+    components_catalog: list[list[Any]] = []
+    for raw_comp, count in comp_counts.items():
+        disp_comp = KRAD_DISPLAY_MAP.get(raw_comp, raw_comp)
+        strokes = (
+            KRAD_STROKE_OVERRIDE.get(raw_comp)
+            or kd_strokes.get(disp_comp)
+            or kd_strokes.get(raw_comp)
+            or 0
+        )
+        label = (
+            KRAD_LABELS.get(disp_comp)
+            or kd_meaning.get(disp_comp)
+            or kd_meaning.get(raw_comp)
+            or kangxi_meaning.get(disp_comp)
+            or kangxi_meaning.get(raw_comp)
+            or ""
+        )
+        components_catalog.append([strokes, -count, disp_comp, raw_comp, label])
+
+    components_catalog.sort()
+    components_out = [[raw, disp, strokes, label] for strokes, _nc, disp, raw, label in components_catalog]
+
+    # Emit tiny meta.json (radicals + component catalog + chunk manifest + compact char list)
     all_chars = "".join(item["k"] for grade in sorted(kanji_by_grade.keys()) for item in kanji_by_grade[grade])
     meta_payload = {
         "meta": {
@@ -369,6 +464,7 @@ def build(raw_dir: str, out_dir: str, include_all: bool = False) -> None:
         },
         "chars": all_chars,
         "radicals": {str(num): list(val) for num, val in KANGXI_RADICALS.items()},
+        "components": components_out,
     }
     meta_file = out_path / "meta.json"
     meta_bytes = json.dumps(meta_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -384,7 +480,9 @@ def build(raw_dir: str, out_dir: str, include_all: bool = False) -> None:
         total_stroke_bytes += len(bbytes)
         total_stroke_gz += len(gzip.compress(bbytes))
 
+    zero_strokes = [c for c in components_out if c[2] == 0]
     print(f"Built {total_count} kanji across {len(chunk_manifest)} chunks + {STROKE_SHARD_COUNT} stroke shards")
+    print(f"  components catalog: {len(components_out)} entries ({len(zero_strokes)} with 0 strokes)")
     print(f"  data/meta.json: {len(meta_bytes)/1024:.1f} KB raw ({len(gzip.compress(meta_bytes))/1024:.1f} KB gzip)")
     for c in chunk_manifest:
         cb = (chunks_dir / f"{c['id']}.json").read_bytes()

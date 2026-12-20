@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'zukanji-shell-v5';
-const DATA_CACHE = 'zukanji-data-v4';
+const SHELL_CACHE = 'zukanji-shell-v6';
+const DATA_CACHE = 'zukanji-data-v5';
 
 // Precache only the tiny core shell + Grade 1 (~20 KB compressed total).
 // Additional grade chunks & stroke shards are cached lazily on demand by app.js.
