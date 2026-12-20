@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'zukanji-shell-v4';
+const SHELL_CACHE = 'zukanji-shell-v5';
 const DATA_CACHE = 'zukanji-data-v4';
 
 // Precache only the tiny core shell + Grade 1 (~20 KB compressed total).
