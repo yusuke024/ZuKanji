@@ -1,0 +1,405 @@
+#!/usr/bin/env python3
+"""Build compact, chunked static JSON datasets for ZuKanji PWA.
+
+Combines:
+- KANJIDIC2 (EDRDG, CC BY-SA 4.0) via jmdict-simplified JSON
+- KRADFILE (EDRDG, CC BY-SA 4.0) via jmdict-simplified JSON
+- KanjiVG (Ulrich Apel, CC BY-SA 3.0) XML
+
+Outputs:
+- data/meta.json: Version metadata, chunk manifest, and 214 Kangxi radicals (~5 KB)
+- data/chunks/{id}.json: Grade-aligned kanji chunks (~14-55 KB each) for instant startup
+- data/strokes/{00..3f}.json: 64 small SVG stroke & component shards (~39 KB avg)
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import gzip
+import json
+import os
+import shutil
+import tarfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Any
+
+KVG_NS = "{http://kanjivg.tagaini.net}"
+STROKE_SHARD_COUNT = 64
+SECONDARY_CHUNK_SIZE = 280
+
+# 214 Kangxi classical radicals: number -> (glyph, English meaning)
+KANGXI_RADICALS: dict[int, tuple[str, str]] = {
+    1: ("一", "one"), 2: ("丨", "line"), 3: ("丶", "dot"), 4: ("丿", "slash"),
+    5: ("乙", "second"), 6: ("亅", "hook"), 7: ("二", "two"), 8: ("亠", "lid"),
+    9: ("人", "person"), 10: ("儿", "legs"), 11: ("入", "enter"), 12: ("八", "eight"),
+    13: ("冂", "wide"), 14: ("冖", "cover"), 15: ("冫", "ice"), 16: ("几", "table"),
+    17: ("凵", "open box"), 18: ("刀", "knife"), 19: ("力", "power"), 20: ("勹", "wrap"),
+    21: ("匕", "spoon"), 22: ("匚", "box"), 23: ("匸", "hiding"), 24: ("十", "ten"),
+    25: ("卜", "divination"), 26: ("卩", "seal"), 27: ("厂", "cliff"), 28: ("厶", "private"),
+    29: ("又", "again"), 30: ("口", "mouth"), 31: ("囗", "enclosure"), 32: ("土", "earth"),
+    33: ("士", "scholar"), 34: ("夂", "go"), 35: ("夊", "go slowly"), 36: ("夕", "evening"),
+    37: ("大", "big"), 38: ("女", "woman"), 39: ("子", "child"), 40: ("宀", "roof"),
+    41: ("寸", "inch"), 42: ("小", "small"), 43: ("尢", "lame"), 44: ("尸", "corpse"),
+    45: ("屮", "sprout"), 46: ("山", "mountain"), 47: ("巛", "river"), 48: ("工", "work"),
+    49: ("己", "oneself"), 50: ("巾", "cloth"), 51: ("干", "dry"), 52: ("幺", "short thread"),
+    53: ("广", "dotted cliff"), 54: ("廴", "long stride"), 55: ("廾", "two hands"), 56: ("弋", "shoot"),
+    57: ("弓", "bow"), 58: ("彐", "snout"), 59: ("彡", "bristle"), 60: ("彳", "step"),
+    61: ("心", "heart"), 62: ("戈", "halberd"), 63: ("戸", "door"), 64: ("手", "hand"),
+    65: ("支", "branch"), 66: ("攴", "rap"), 67: ("文", "script"), 68: ("斗", "dipper"),
+    69: ("斤", "axe"), 70: ("方", "square"), 71: ("无", "not"), 72: ("日", "sun"),
+    73: ("曰", "say"), 74: ("月", "moon"), 75: ("木", "tree"), 76: ("欠", "lack"),
+    77: ("止", "stop"), 78: ("歹", "death"), 79: ("殳", "weapon"), 80: ("毋", "do not"),
+    81: ("比", "compare"), 82: ("毛", "fur"), 83: ("氏", "clan"), 84: ("气", "steam"),
+    85: ("水", "water"), 86: ("火", "fire"), 87: ("爪", "claw"), 88: ("父", "father"),
+    89: ("爻", "trigrams"), 90: ("爿", "split wood"), 91: ("片", "slice"), 92: ("牙", "fang"),
+    93: ("牛", "cow"), 94: ("犬", "dog"), 95: ("玄", "profound"), 96: ("玉", "jade"),
+    97: ("瓜", "melon"), 98: ("瓦", "tile"), 99: ("甘", "sweet"), 100: ("生", "life"),
+    101: ("用", "use"), 102: ("田", "field"), 103: ("疋", "bolt of cloth"), 104: ("疒", "sickness"),
+    105: ("癶", "footsteps"), 106: ("白", "white"), 107: ("皮", "skin"), 108: ("皿", "dish"),
+    109: ("目", "eye"), 110: ("矛", "spear"), 111: ("矢", "arrow"), 112: ("石", "stone"),
+    113: ("示", "spirit"), 114: ("禸", "track"), 115: ("禾", "grain"), 116: ("穴", "cave"),
+    117: ("立", "stand"), 118: ("竹", "bamboo"), 119: ("米", "rice"), 120: ("糸", "silk"),
+    121: ("缶", "jar"), 122: ("网", "net"), 123: ("羊", "sheep"), 124: ("羽", "feather"),
+    125: ("老", "old"), 126: ("而", "and"), 127: ("耒", "plow"), 128: ("耳", "ear"),
+    129: ("聿", "brush"), 130: ("肉", "meat"), 131: ("臣", "minister"), 132: ("自", "self"),
+    133: ("至", "arrive"), 134: ("臼", "mortar"), 135: ("舌", "tongue"), 136: ("舛", "oppose"),
+    137: ("舟", "boat"), 138: ("艮", "stopping"), 139: ("色", "color"), 140: ("艸", "grass"),
+    141: ("虍", "tiger"), 142: ("虫", "insect"), 143: ("血", "blood"), 144: ("行", "walk"),
+    145: ("衣", "clothes"), 146: ("襾", "cover"), 147: ("見", "see"), 148: ("角", "horn"),
+    149: ("言", "speech"), 150: ("谷", "valley"), 151: ("豆", "bean"), 152: ("豕", "pig"),
+    153: ("豸", "badger"), 154: ("貝", "shell"), 155: ("赤", "red"), 156: ("走", "run"),
+    157: ("足", "foot"), 158: ("身", "body"), 159: ("車", "cart"), 160: ("辛", "bitter"),
+    161: ("辰", "morning"), 162: ("辵", "walk"), 163: ("邑", "city"), 164: ("酉", "wine"),
+    165: ("釆", "distinguish"), 166: ("里", "village"), 167: ("金", "gold"), 168: ("長", "long"),
+    169: ("門", "gate"), 170: ("阜", "mound"), 171: ("隶", "slave"), 172: ("隹", "short-tailed bird"),
+    173: ("雨", "rain"), 174: ("青", "blue"), 175: ("非", "wrong"), 176: ("面", "face"),
+    177: ("革", "leather"), 178: ("韋", "tanned leather"), 179: ("韭", "leek"), 180: ("音", "sound"),
+    181: ("頁", "leaf"), 182: ("風", "wind"), 183: ("飛", "fly"), 184: ("食", "eat"),
+    185: ("首", "head"), 186: ("香", "fragrant"), 187: ("馬", "horse"), 188: ("骨", "bone"),
+    189: ("高", "tall"), 190: ("髟", "hair"), 191: ("鬥", "fight"), 192: ("鬯", "sacrificial wine"),
+    193: ("鬲", "cauldron"), 194: ("鬼", "ghost"), 195: ("魚", "fish"), 196: ("鳥", "bird"),
+    197: ("鹵", "salt"), 198: ("鹿", "deer"), 199: ("麥", "wheat"), 200: ("麻", "hemp"),
+    201: ("黃", "yellow"), 202: ("黍", "millet"), 203: ("黒", "black"), 204: ("黹", "embroidery"),
+    205: ("黽", "frog"), 206: ("鼎", "tripod"), 207: ("鼓", "drum"), 208: ("鼠", "rat"),
+    209: ("鼻", "nose"), 210: ("齊", "even"), 211: ("歯", "tooth"), 212: ("龍", "dragon"),
+    213: ("龜", "turtle"), 214: ("龠", "flute"),
+}
+
+
+def load_tgz_json(pattern: str) -> dict[str, Any]:
+    matches = sorted(glob.glob(pattern))
+    if not matches:
+        raise FileNotFoundError(f"No archive matched: {pattern}")
+    with tarfile.open(matches[-1]) as tf:
+        for member in tf.getmembers():
+            if member.name.endswith(".json"):
+                f = tf.extractfile(member)
+                if f is not None:
+                    return json.load(f)
+    raise ValueError(f"No JSON file found inside {matches[-1]}")
+
+
+def parse_kanjivg(xml_gz_path: str, allowed_chars: set[str]) -> dict[str, dict[str, Any]]:
+    """Extract stroke paths, stroke types, and component-to-stroke mappings."""
+    result: dict[str, dict[str, Any]] = {}
+
+    with gzip.open(xml_gz_path, "rb") as f:
+        for _, elem in ET.iterparse(f, events=("end",)):
+            if elem.tag != "kanji":
+                continue
+
+            kid = elem.attrib.get("id", "")
+            if not kid.startswith("kvg:kanji_"):
+                elem.clear()
+                continue
+
+            hex_code = kid.split("_", 1)[1]
+            try:
+                char = chr(int(hex_code, 16))
+            except ValueError:
+                elem.clear()
+                continue
+
+            if char not in allowed_chars:
+                elem.clear()
+                continue
+
+            paths: list[str] = []
+            types: list[str] = []
+            components: list[dict[str, Any]] = []
+
+            def walk(node: ET.Element, depth: int) -> list[int]:
+                stroke_indices: list[int] = []
+                for child in node:
+                    if child.tag == "path":
+                        d_attr = child.attrib.get("d", "").strip()
+                        if d_attr:
+                            idx = len(paths)
+                            paths.append(d_attr)
+                            types.append(child.attrib.get(f"{KVG_NS}type", ""))
+                            stroke_indices.append(idx)
+                    elif child.tag == "g":
+                        el = child.attrib.get(f"{KVG_NS}element")
+                        orig = child.attrib.get(f"{KVG_NS}original")
+                        pos = child.attrib.get(f"{KVG_NS}position")
+                        rad = child.attrib.get(f"{KVG_NS}radical")
+                        phon = child.attrib.get(f"{KVG_NS}phon")
+                        part = child.attrib.get(f"{KVG_NS}part")
+
+                        comp_entry: dict[str, Any] | None = None
+                        if depth >= 1 and el and el != char:
+                            comp_entry = {
+                                "el": el,
+                                "s": [],
+                                "d": depth,
+                            }
+                            if orig and orig != el:
+                                comp_entry["orig"] = orig
+                            if pos:
+                                comp_entry["pos"] = pos
+                            if rad:
+                                comp_entry["rad"] = rad
+                            if phon:
+                                comp_entry["phon"] = phon
+                            if part:
+                                comp_entry["part"] = part
+                            components.append(comp_entry)
+
+                        child_strokes = walk(child, depth + 1)
+                        if comp_entry is not None:
+                            comp_entry["s"] = child_strokes
+                        stroke_indices.extend(child_strokes)
+                return stroke_indices
+
+            walk(elem, 0)
+
+            # Merge split parts (kvg:part="1", "2") of the same element at the same depth
+            merged_components: list[dict[str, Any]] = []
+            part_map: dict[tuple[str, int], dict[str, Any]] = {}
+            for comp in components:
+                if not comp["s"]:
+                    continue
+                if "part" in comp:
+                    key = (comp["el"], comp["d"])
+                    if key in part_map:
+                        existing = part_map[key]
+                        existing["s"] = sorted(set(existing["s"] + comp["s"]))
+                        continue
+                    cleaned = {k: v for k, v in comp.items() if k != "part"}
+                    part_map[key] = cleaned
+                    merged_components.append(cleaned)
+                else:
+                    merged_components.append(comp)
+
+            result[char] = {
+                "p": paths,
+                "t": types,
+                "c": merged_components,
+            }
+            elem.clear()
+
+    return result
+
+
+def build(raw_dir: str, out_dir: str, include_all: bool = False) -> None:
+    kd = load_tgz_json(os.path.join(raw_dir, "kanjidic2-en-*.tgz"))
+    kr = load_tgz_json(os.path.join(raw_dir, "kradfile-*.tgz"))
+    krad_map: dict[str, list[str]] = kr.get("kanji", {})
+
+    vg_files = sorted(glob.glob(os.path.join(raw_dir, "kanjivg-*.xml.gz")))
+    if not vg_files:
+        raise FileNotFoundError(f"No KanjiVG xml.gz found in {raw_dir}")
+    vg_path = vg_files[-1]
+    vg_version = Path(vg_path).name.replace(".xml.gz", "")
+
+    # Filter target kanji set (default: all 2,136 Joyo kanji)
+    selected_chars: list[dict[str, Any]] = []
+    for entry in kd["characters"]:
+        grade = entry["misc"].get("grade")
+        if include_all or grade in (1, 2, 3, 4, 5, 6, 8):
+            selected_chars.append(entry)
+
+    allowed_set = {c["literal"] for c in selected_chars}
+    vg_data = parse_kanjivg(vg_path, allowed_set)
+
+    # Sort naturally: Grade 1..6 -> Grade 8 -> Others, then by stroke count, then frequency
+    def sort_key(entry: dict[str, Any]) -> tuple[int, int, int, int]:
+        g = entry["misc"].get("grade") or 99
+        s = (entry["misc"].get("strokeCounts") or [99])[0]
+        f = entry["misc"].get("frequency") or 99999
+        return (g, s, f, ord(entry["literal"]))
+
+    selected_chars.sort(key=sort_key)
+
+    kanji_by_grade: dict[int, list[dict[str, Any]]] = {}
+    buckets: dict[str, dict[str, Any]] = {f"{i:02x}": {} for i in range(STROKE_SHARD_COUNT)}
+
+    total_count = 0
+    for entry in selected_chars:
+        lit = entry["literal"]
+        if lit not in vg_data:
+            continue
+
+        misc = entry["misc"]
+        rm = entry.get("readingMeaning") or {}
+        groups = rm.get("groups") or []
+
+        on_readings: list[str] = []
+        kun_readings: list[str] = []
+        meanings: list[str] = []
+
+        for grp in groups:
+            for r in grp.get("readings") or []:
+                rtype = r.get("type")
+                val = r.get("value")
+                if rtype == "ja_on" and val and val not in on_readings:
+                    on_readings.append(val)
+                elif rtype == "ja_kun" and val and val not in kun_readings:
+                    kun_readings.append(val)
+            for m in grp.get("meanings") or []:
+                if m.get("lang") == "en" and m.get("value"):
+                    val = m["value"]
+                    if val not in meanings:
+                        meanings.append(val)
+
+        nanori = rm.get("nanori") or []
+        classical_rad = next(
+            (r["value"] for r in entry.get("radicals", []) if r.get("type") == "classical"),
+            None,
+        )
+
+        stroke_counts = misc.get("strokeCounts") or []
+        vg_entry = vg_data[lit]
+        stroke_count = len(vg_entry["p"]) or (stroke_counts[0] if stroke_counts else 0)
+
+        krad_parts = krad_map.get(lit, [])
+        vg_parts: list[str] = []
+        for comp in vg_entry["c"]:
+            el = comp["el"]
+            if el not in vg_parts:
+                vg_parts.append(el)
+
+        grade = misc.get("grade") or 99
+        record: dict[str, Any] = {
+            "k": lit,
+            "g": misc.get("grade"),
+            "j": misc.get("jlptLevel"),
+            "f": misc.get("frequency"),
+            "s": stroke_count,
+            "r": classical_rad,
+            "on": on_readings,
+            "kun": kun_readings,
+            "m": meanings,
+            "krad": krad_parts,
+        }
+        if nanori:
+            record["nanori"] = nanori
+        if vg_parts:
+            record["vg"] = vg_parts
+
+        kanji_by_grade.setdefault(grade, []).append(record)
+        total_count += 1
+
+        bucket_key = f"{ord(lit) % STROKE_SHARD_COUNT:02x}"
+        buckets[bucket_key][lit] = vg_entry
+
+    out_path = Path(out_dir)
+    chunks_dir = out_path / "chunks"
+    strokes_dir = out_path / "strokes"
+
+    # Clean stale artifacts so output directory stays exact
+    for stale in (chunks_dir, strokes_dir):
+        if stale.exists():
+            shutil.rmtree(stale)
+    legacy_index = out_path / "kanji-index.json"
+    if legacy_index.exists():
+        legacy_index.unlink()
+
+    chunks_dir.mkdir(parents=True, exist_ok=True)
+    strokes_dir.mkdir(parents=True, exist_ok=True)
+
+    # Emit compact grade-aligned chunks (splitting Grade 8 into bite-sized slices)
+    chunk_manifest: list[dict[str, Any]] = []
+    grade_counts: dict[str, int] = {}
+    order_cursor = 0
+
+    for grade in sorted(kanji_by_grade.keys()):
+        items = kanji_by_grade[grade]
+        grade_counts[str(grade)] = len(items)
+
+        if grade <= 6:
+            chunk_id = f"g{grade}"
+            slices = [(chunk_id, f"Grade {grade}", items)]
+        elif grade == 8:
+            slices = []
+            for part_idx in range(0, len(items), SECONDARY_CHUNK_SIZE):
+                part_num = part_idx // SECONDARY_CHUNK_SIZE + 1
+                sub = items[part_idx : part_idx + SECONDARY_CHUNK_SIZE]
+                slices.append((f"g8-{part_num}", f"Secondary ({part_num})", sub))
+        else:
+            chunk_id = f"g{grade}"
+            slices = [(chunk_id, f"Other ({grade})", items)]
+
+        for cid, label, sub_items in slices:
+            cfile = chunks_dir / f"{cid}.json"
+            raw_json = json.dumps(sub_items, ensure_ascii=False, separators=(",", ":"))
+            cfile.write_text(raw_json, encoding="utf-8")
+            chunk_manifest.append({
+                "id": cid,
+                "grade": grade,
+                "label": label,
+                "count": len(sub_items),
+                "offset": order_cursor,
+            })
+            order_cursor += len(sub_items)
+
+    # Emit tiny meta.json (radicals + chunk manifest + compact char list)
+    all_chars = "".join(item["k"] for grade in sorted(kanji_by_grade.keys()) for item in kanji_by_grade[grade])
+    meta_payload = {
+        "meta": {
+            "kanjidic2Date": kd.get("dictDate", ""),
+            "kanjidic2Version": kd.get("version", ""),
+            "kanjivgVersion": vg_version,
+            "count": total_count,
+            "strokeShards": STROKE_SHARD_COUNT,
+            "gradeCounts": grade_counts,
+            "chunks": chunk_manifest,
+        },
+        "chars": all_chars,
+        "radicals": {str(num): list(val) for num, val in KANGXI_RADICALS.items()},
+    }
+    meta_file = out_path / "meta.json"
+    meta_bytes = json.dumps(meta_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    meta_file.write_bytes(meta_bytes)
+
+    # Emit 64 compact stroke shards
+    total_stroke_bytes = 0
+    total_stroke_gz = 0
+    for bkey, bdata in buckets.items():
+        bfile = strokes_dir / f"{bkey}.json"
+        bbytes = json.dumps(bdata, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        bfile.write_bytes(bbytes)
+        total_stroke_bytes += len(bbytes)
+        total_stroke_gz += len(gzip.compress(bbytes))
+
+    print(f"Built {total_count} kanji across {len(chunk_manifest)} chunks + {STROKE_SHARD_COUNT} stroke shards")
+    print(f"  data/meta.json: {len(meta_bytes)/1024:.1f} KB raw ({len(gzip.compress(meta_bytes))/1024:.1f} KB gzip)")
+    for c in chunk_manifest:
+        cb = (chunks_dir / f"{c['id']}.json").read_bytes()
+        print(f"  data/chunks/{c['id']}.json ({c['count']} kanji): {len(cb)/1024:.1f} KB raw ({len(gzip.compress(cb))/1024:.1f} KB gzip)")
+    print(f"  data/strokes/00..3f.json: {total_stroke_bytes/1024:.1f} KB total | avg {total_stroke_bytes/STROKE_SHARD_COUNT/1024:.1f} KB raw ({total_stroke_gz/STROKE_SHARD_COUNT/1024:.1f} KB gzip)")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build ZuKanji chunked static JSON datasets.")
+    parser.add_argument("--raw-dir", required=True, help="Directory with downloaded archives")
+    parser.add_argument("--out-dir", default="data", help="Output directory (default: data)")
+    parser.add_argument("--all", action="store_true", help="Include all KANJIDIC2 kanji present in KanjiVG")
+    args = parser.parse_args()
+    build(args.raw_dir, args.out_dir, include_all=args.all)
+
+
+if __name__ == "__main__":
+    main()

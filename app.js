@@ -1,0 +1,1310 @@
+import { StrokeAnimator } from './js/animator.js';
+import { kanaToRomaji, katakanaToHiragana } from './js/romaji.js';
+
+/**
+ * Standard KRADFILE EUC-JP stand-in glyphs mapped to recognizable radical glyphs
+ * for cleaner display while preserving exact underlying filtering.
+ */
+const KRAD_DISPLAY_MAP = {
+  化: '亻',
+  个: '𠆢',
+  并: '丷',
+  刈: '刂',
+  込: '⻌',
+  尚: '⺌',
+  忙: '忄',
+  扎: '扌',
+  汁: '氵',
+  犯: '犭',
+  艾: '艹',
+  邦: '⻏',
+  阡: '⻖',
+  老: '耂',
+  杰: '灬',
+  礼: '礻',
+  初: '衤',
+  買: '罒',
+  疔: '疒',
+  禹: '禸',
+};
+
+const POSITION_LABELS = {
+  left: 'left',
+  right: 'right',
+  top: 'top',
+  bottom: 'bottom',
+  nyo: 'bottom-left wrap',
+  tare: 'top-left wrap',
+  kamae: 'enclosure',
+  kamae1: 'enclosure',
+  kamae2: 'enclosure',
+  nyoc: 'inner',
+  tarec: 'inner',
+  kamaec: 'inner',
+};
+
+const DATA_CACHE_NAME = 'zukanji-data-v4';
+const SPEEDS = [0.5, 1, 1.5];
+const GRID_BATCH_SIZE = 120;
+
+// DOM references
+const els = {
+  header: document.getElementById('site-header'),
+  brandReset: document.getElementById('brand-reset'),
+  datasetCount: document.getElementById('dataset-count'),
+  searchWrap: document.querySelector('.search-wrap'),
+  searchInput: document.getElementById('search-input'),
+  searchClear: document.getElementById('search-clear'),
+  gradeFilters: document.getElementById('grade-filters'),
+  activeComponentChip: document.getElementById('active-component-chip'),
+  activeComponentGlyph: document.getElementById('active-component-glyph'),
+  clearComponentFilter: document.getElementById('clear-component-filter'),
+  sortSelect: document.getElementById('sort-select'),
+  resultCount: document.getElementById('result-count'),
+  workspace: document.getElementById('workspace'),
+  grid: document.getElementById('kanji-grid'),
+  gridFooter: document.getElementById('grid-footer'),
+  gridFooterStatus: document.getElementById('grid-footer-status'),
+  btnLoadMore: document.getElementById('btn-load-more'),
+  sentinel: document.getElementById('grid-sentinel'),
+  emptyState: document.getElementById('empty-state'),
+  btnResetEmpty: document.getElementById('btn-reset-empty'),
+  errorState: document.getElementById('error-state'),
+  errorCopy: document.getElementById('error-copy'),
+  btnRetryLoad: document.getElementById('btn-retry-load'),
+
+  inspectorBackdrop: document.getElementById('inspector-backdrop'),
+  inspector: document.getElementById('inspector'),
+  inspectorBody: document.getElementById('inspector-body'),
+  inspectorBadges: document.getElementById('inspector-badges'),
+  btnPrevKanji: document.getElementById('btn-prev-kanji'),
+  btnNextKanji: document.getElementById('btn-next-kanji'),
+  btnCloseInspector: document.getElementById('btn-close-inspector'),
+
+  stageFrame: document.getElementById('stage-frame'),
+  ghostLayer: document.getElementById('svg-ghost-layer'),
+  highlightLayer: document.getElementById('svg-highlight-layer'),
+  strokeLayer: document.getElementById('svg-stroke-layer'),
+  numberLayer: document.getElementById('svg-number-layer'),
+  brushTip: document.getElementById('brush-tip'),
+  stageCaption: document.getElementById('stage-caption'),
+
+  btnPlay: document.getElementById('btn-play'),
+  btnPlayLabel: document.getElementById('btn-play-label'),
+  iconPlay: document.getElementById('icon-play'),
+  iconPause: document.getElementById('icon-pause'),
+  btnPrevStroke: document.getElementById('btn-prev-stroke'),
+  btnNextStroke: document.getElementById('btn-next-stroke'),
+  strokeCounter: document.getElementById('stroke-counter'),
+  btnSpeed: document.getElementById('btn-speed'),
+  btnNumbers: document.getElementById('btn-numbers'),
+  strokeStrip: document.getElementById('stroke-strip'),
+
+  detailMeanings: document.getElementById('detail-meanings'),
+  detailOn: document.getElementById('detail-on'),
+  detailKun: document.getElementById('detail-kun'),
+  rowNanori: document.getElementById('row-nanori'),
+  detailNanori: document.getElementById('detail-nanori'),
+  detailRadical: document.getElementById('detail-radical'),
+  detailVgComponents: document.getElementById('detail-vg-components'),
+  componentsHint: document.getElementById('components-hint'),
+  kradBlock: document.getElementById('krad-block'),
+  detailKrad: document.getElementById('detail-krad'),
+
+  btnInstall: document.getElementById('btn-install'),
+  btnAbout: document.getElementById('btn-about'),
+  aboutDialog: document.getElementById('about-dialog'),
+  btnCloseAbout: document.getElementById('btn-close-about'),
+  dialogVersion: document.getElementById('dialog-version'),
+  btnOfflineSync: document.getElementById('btn-offline-sync'),
+  offlineSyncStatus: document.getElementById('offline-sync-status'),
+};
+
+// Application state
+const state = {
+  meta: null,
+  radicals: {},
+  chunksManifest: [],
+  loadedChunkIds: new Set(),
+  chunkPromises: new Map(),
+  allKanji: [],
+  kanjiMap: new Map(),
+  allCharsSet: new Set(),
+  strokeShardCache: new Map(),
+  strokeShardCount: 64,
+  jsonCache: new Map(),
+  inFlightJson: new Map(),
+
+  gradeFilter: 'all',
+  componentFilter: null, // { glyph, display }
+  searchQuery: '',
+  sortBy: 'grade',
+
+  filtered: [],
+  renderedCount: 0,
+  isLoadingNextChunk: false,
+  isLoadingAll: false,
+  selectedChar: null,
+  lockedComponentKey: null,
+  currentStrokeData: null,
+  strokePillEls: [],
+};
+
+let deferredInstallPrompt = null;
+
+// Initialize Stroke Animator
+const animator = new StrokeAnimator(
+  {
+    ghostLayer: els.ghostLayer,
+    highlightLayer: els.highlightLayer,
+    strokeLayer: els.strokeLayer,
+    numberLayer: els.numberLayer,
+    brushTip: els.brushTip,
+    captionEl: els.stageCaption,
+  },
+  {
+    onStateChange: syncAnimatorControls,
+  }
+);
+
+/**
+ * Fast JSON fetcher with in-memory dedupe, Cache Storage persistence (for offline use),
+ * and a hard timeout so requests never hang silently.
+ */
+async function cachedFetchJson(url, timeoutMs = 15000) {
+  if (state.jsonCache.has(url)) {
+    return state.jsonCache.get(url);
+  }
+  if (state.inFlightJson.has(url)) {
+    return state.inFlightJson.get(url);
+  }
+
+  const task = (async () => {
+    // 1. Check Cache Storage first for instant repeat/offline loads
+    if ('caches' in window) {
+      try {
+        const cached = await caches.match(url);
+        if (cached && cached.ok) {
+          const data = await cached.json();
+          state.jsonCache.set(url, data);
+          return data;
+        }
+      } catch {
+        // Ignore cache read issues and fall through to network
+      }
+    }
+
+    // 2. Native fetch with timeout
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, { signal: controller.signal });
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} for ${url}`);
+      }
+      const cloneForCache = resp.clone();
+      const data = await resp.json();
+      state.jsonCache.set(url, data);
+
+      // Save into Cache Storage asynchronously (never blocks render)
+      if ('caches' in window) {
+        caches.open(DATA_CACHE_NAME)
+          .then((cache) => cache.put(url, cloneForCache))
+          .catch(() => {});
+      }
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+
+  state.inFlightJson.set(url, task);
+  try {
+    return await task;
+  } finally {
+    state.inFlightJson.delete(url);
+  }
+}
+
+function syncAnimatorControls(info) {
+  els.strokeCounter.textContent = `${info.currentDisplay} / ${info.total}`;
+  els.btnPrevStroke.disabled = info.completedCount <= 0 && info.activeIndex <= 0;
+  els.btnNextStroke.disabled = info.completedCount >= info.total;
+
+  if (info.isPlaying) {
+    els.iconPlay.hidden = true;
+    els.iconPause.hidden = false;
+    els.btnPlayLabel.textContent = 'Pause';
+  } else {
+    els.iconPlay.hidden = false;
+    els.iconPause.hidden = true;
+    els.btnPlayLabel.textContent = info.completedCount >= info.total || info.completedCount === 0
+      ? 'Replay'
+      : 'Resume';
+  }
+
+  els.btnSpeed.textContent = `${info.speed}×`;
+  els.btnNumbers.classList.toggle('is-active', info.showNumbers);
+  els.btnNumbers.setAttribute('aria-pressed', String(info.showNumbers));
+
+  const hl = animator.highlightedSet;
+  state.strokePillEls.forEach((pill, idx) => {
+    pill.classList.toggle('is-current', idx === info.activeIndex);
+    pill.classList.toggle('is-done', idx < info.completedCount && idx !== info.activeIndex);
+    pill.classList.toggle('is-highlighted', hl.has(idx));
+  });
+}
+
+function formatGradeLabel(g) {
+  if (g >= 1 && g <= 6) return `Grade ${g}`;
+  if (g === 8) return 'Secondary';
+  if (g === 9 || g === 10) return 'Jinmeiyō';
+  return 'Other';
+}
+
+function formatGradeShort(g) {
+  if (g >= 1 && g <= 6) return `G${g}`;
+  if (g === 8) return 'S';
+  return '';
+}
+
+function normalizeKradDisplay(glyph) {
+  return KRAD_DISPLAY_MAP[glyph] || glyph;
+}
+
+/**
+ * Compute search haystack lazily only when the user actually searches (0 ms at startup).
+ */
+function getSearchText(item) {
+  if (item._search !== undefined) return item._search;
+  const parts = [
+    item.k,
+    ...item.m,
+    ...item.on,
+    ...item.kun,
+    ...item.on.map(katakanaToHiragana),
+    ...item.on.map(kanaToRomaji),
+    ...item.kun.map((r) => r.replace(/[.\-]/g, '')),
+    ...item.kun.map(kanaToRomaji),
+    ...(item.krad || []),
+    ...(item.krad || []).map(normalizeKradDisplay),
+    ...(item.vg || []),
+  ];
+  item._search = parts.join(' ').toLowerCase();
+  return item._search;
+}
+
+function registerChunkItems(chunkMeta, items) {
+  if (state.loadedChunkIds.has(chunkMeta.id)) return;
+  const baseOffset = chunkMeta.offset || 0;
+  for (let i = 0; i < items.length; i++) {
+    const raw = items[i];
+    if (state.kanjiMap.has(raw.k)) continue;
+    const item = {
+      ...raw,
+      _order: baseOffset + i,
+    };
+    state.allKanji.push(item);
+    state.kanjiMap.set(item.k, item);
+  }
+  state.loadedChunkIds.add(chunkMeta.id);
+}
+
+async function loadChunk(chunkId) {
+  if (state.loadedChunkIds.has(chunkId)) return;
+  if (state.chunkPromises.has(chunkId)) {
+    return state.chunkPromises.get(chunkId);
+  }
+
+  const chunkMeta = state.chunksManifest.find((c) => c.id === chunkId);
+  if (!chunkMeta) return;
+
+  const p = cachedFetchJson(`data/chunks/${chunkId}.json`)
+    .then((items) => {
+      registerChunkItems(chunkMeta, items);
+    })
+    .finally(() => {
+      state.chunkPromises.delete(chunkId);
+    });
+
+  state.chunkPromises.set(chunkId, p);
+  return p;
+}
+
+function getUnloadedChunksForCurrentView() {
+  if (state.gradeFilter === 'all') {
+    return state.chunksManifest.filter((c) => !state.loadedChunkIds.has(c.id));
+  }
+  return state.chunksManifest.filter(
+    (c) => String(c.grade) === state.gradeFilter && !state.loadedChunkIds.has(c.id)
+  );
+}
+
+async function loadNextChunkInOrder() {
+  if (state.isLoadingNextChunk) return false;
+  const remaining = getUnloadedChunksForCurrentView();
+  if (!remaining.length) return false;
+
+  const next = remaining[0];
+  state.isLoadingNextChunk = true;
+  updateGridFooter();
+
+  try {
+    await loadChunk(next.id);
+    applyFiltersAndSort({ preserveScroll: true });
+    return true;
+  } catch (err) {
+    console.warn('Failed to load chunk:', next.id, err);
+    return false;
+  } finally {
+    state.isLoadingNextChunk = false;
+    updateGridFooter();
+  }
+}
+
+async function ensureGradeLoaded(gradeStr) {
+  const needed = gradeStr === 'all'
+    ? (state.loadedChunkIds.size === 0 ? state.chunksManifest.slice(0, 1) : [])
+    : state.chunksManifest.filter(
+        (c) => String(c.grade) === gradeStr && !state.loadedChunkIds.has(c.id)
+      );
+
+  if (!needed.length) return;
+  els.resultCount.textContent = 'Loading…';
+  await Promise.all(needed.map((c) => loadChunk(c.id)));
+}
+
+let loadAllPromise = null;
+async function ensureAllChunksLoaded(onProgress) {
+  const remaining = state.chunksManifest.filter((c) => !state.loadedChunkIds.has(c.id));
+  if (!remaining.length) return;
+  if (loadAllPromise) return loadAllPromise;
+
+  state.isLoadingAll = true;
+  loadAllPromise = (async () => {
+    const total = state.chunksManifest.length;
+    // Fetch remaining chunks in polite parallel batches of 4
+    for (let i = 0; i < remaining.length; i += 4) {
+      const batch = remaining.slice(i, i + 4);
+      await Promise.all(batch.map((c) => loadChunk(c.id)));
+      if (onProgress) onProgress(state.loadedChunkIds.size, total);
+    }
+  })().finally(() => {
+    state.isLoadingAll = false;
+    loadAllPromise = null;
+  });
+
+  return loadAllPromise;
+}
+
+async function fetchStrokeShard(char) {
+  const shards = state.strokeShardCount || 64;
+  const bucket = (char.codePointAt(0) % shards).toString(16).padStart(2, '0');
+  if (state.strokeShardCache.has(bucket)) {
+    return state.strokeShardCache.get(bucket)[char] || null;
+  }
+  const shard = await cachedFetchJson(`data/strokes/${bucket}.json`);
+  state.strokeShardCache.set(bucket, shard);
+  return shard[char] || null;
+}
+
+function showSkeletons(count = 24) {
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < count; i++) {
+    const skel = document.createElement('div');
+    skel.className = 'kanji-skeleton';
+    skel.setAttribute('aria-hidden', 'true');
+    frag.appendChild(skel);
+  }
+  els.grid.innerHTML = '';
+  els.grid.appendChild(frag);
+}
+
+function updateGridFooter() {
+  const unloaded = getUnloadedChunksForCurrentView();
+  const hasMoreToRender = state.renderedCount < state.filtered.length;
+
+  // Hide footer if filtering/searching or nothing more to load
+  if (!unloaded.length && !hasMoreToRender) {
+    els.gridFooter.hidden = true;
+    return;
+  }
+
+  if (unloaded.length && !state.searchQuery.trim() && !state.componentFilter && state.sortBy === 'grade') {
+    const nextChunk = unloaded[0];
+    const totalExpected = state.gradeFilter === 'all'
+      ? (state.meta?.count || state.filtered.length)
+      : (state.meta?.gradeCounts?.[state.gradeFilter] || state.filtered.length);
+
+    els.gridFooter.hidden = false;
+    els.gridFooterStatus.textContent = `Showing ${state.renderedCount.toLocaleString()} of ${totalExpected.toLocaleString()} kanji`;
+    els.btnLoadMore.disabled = state.isLoadingNextChunk;
+    els.btnLoadMore.textContent = state.isLoadingNextChunk
+      ? `Loading ${nextChunk.label}…`
+      : `Load ${nextChunk.label} (+${nextChunk.count})`;
+  } else {
+    els.gridFooter.hidden = true;
+  }
+}
+
+function updateResultCountLabel() {
+  const unloaded = getUnloadedChunksForCurrentView();
+  const isUnfilteredAll =
+    state.gradeFilter === 'all' &&
+    !state.searchQuery.trim() &&
+    !state.componentFilter &&
+    state.sortBy === 'grade';
+
+  if (state.isLoadingAll) {
+    els.resultCount.textContent = `${state.filtered.length.toLocaleString()} matches (loading all…)`;
+  } else if (isUnfilteredAll && unloaded.length && state.meta?.count) {
+    els.resultCount.textContent = `${state.filtered.length.toLocaleString()} / ${state.meta.count.toLocaleString()} kanji`;
+  } else {
+    els.resultCount.textContent = `${state.filtered.length.toLocaleString()} kanji`;
+  }
+}
+
+function applyFiltersAndSort({ preserveScroll = false } = {}) {
+  const q = state.searchQuery.trim().toLowerCase();
+  const qHira = katakanaToHiragana(q);
+  const grade = state.gradeFilter;
+  const comp = state.componentFilter;
+
+  const matched = state.allKanji.filter((item) => {
+    if (grade !== 'all' && String(item.g) !== grade) {
+      return false;
+    }
+
+    if (comp) {
+      const target = comp.glyph;
+      const targetDisplay = comp.display;
+      const inKrad = (item.krad || []).some(
+        (g) => g === target || normalizeKradDisplay(g) === targetDisplay
+      );
+      const inVg = (item.vg || []).includes(target) || (item.vg || []).includes(targetDisplay);
+      const isSelf = item.k === target || item.k === targetDisplay;
+      if (!inKrad && !inVg && !isSelf) return false;
+    }
+
+    if (q) {
+      if (item.k === q) return true;
+      const haystack = getSearchText(item);
+      if (!haystack.includes(q) && !haystack.includes(qHira)) {
+        return false;
+      }
+    }
+
+    return true;
+  });
+
+  if (state.sortBy === 'strokes') {
+    matched.sort((a, b) => a.s - b.s || (a.g || 99) - (b.g || 99) || (a.f || 99999) - (b.f || 99999));
+  } else if (state.sortBy === 'freq') {
+    matched.sort((a, b) => (a.f || 99999) - (b.f || 99999) || (a.g || 99) - (b.g || 99));
+  } else {
+    matched.sort((a, b) => a._order - b._order);
+  }
+
+  if (q.length === 1) {
+    const exactIdx = matched.findIndex((item) => item.k === q);
+    if (exactIdx > 0) {
+      const [exact] = matched.splice(exactIdx, 1);
+      matched.unshift(exact);
+    }
+  }
+
+  // Fast append path when simply loading the next chunk at the end of the grid
+  const canAppendOnly =
+    preserveScroll &&
+    state.sortBy === 'grade' &&
+    !q &&
+    !comp &&
+    state.renderedCount > 0 &&
+    matched.length > state.renderedCount &&
+    els.grid.children.length === state.renderedCount;
+
+  state.filtered = matched;
+  els.errorState.hidden = true;
+  els.emptyState.hidden = matched.length > 0 || state.isLoadingAll;
+
+  if (!canAppendOnly) {
+    state.renderedCount = 0;
+    els.grid.innerHTML = '';
+  }
+
+  renderNextBatch();
+  updateResultCountLabel();
+  updateGridFooter();
+  updateNavButtons();
+}
+
+function createTileElement(item) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'kanji-tile';
+  btn.setAttribute('role', 'listitem');
+  btn.dataset.kanji = item.k;
+  if (item.k === state.selectedChar) {
+    btn.classList.add('is-selected');
+    btn.setAttribute('aria-current', 'true');
+  }
+
+  const primaryMeaning = item.m[0] || '';
+  btn.setAttribute('aria-label', `${item.k}, ${primaryMeaning}, ${item.s} strokes`);
+
+  btn.innerHTML = `
+    <span class="tile-meta">
+      <span class="tile-grade">${formatGradeShort(item.g)}</span>
+      <span class="tile-strokes">${item.s}</span>
+    </span>
+    <span class="tile-glyph" lang="ja">${item.k}</span>
+    <span class="tile-meaning">${escapeHtml(primaryMeaning)}</span>
+  `;
+  return btn;
+}
+
+function renderNextBatch() {
+  if (state.renderedCount >= state.filtered.length) return;
+  const end = Math.min(state.renderedCount + GRID_BATCH_SIZE, state.filtered.length);
+  const frag = document.createDocumentFragment();
+  for (let i = state.renderedCount; i < end; i++) {
+    frag.appendChild(createTileElement(state.filtered[i]));
+  }
+  els.grid.appendChild(frag);
+  state.renderedCount = end;
+  updateGridFooter();
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatKunReading(reading) {
+  const dotIdx = reading.indexOf('.');
+  if (dotIdx === -1) return escapeHtml(reading);
+  const stem = escapeHtml(reading.slice(0, dotIdx));
+  const okuri = escapeHtml(reading.slice(dotIdx + 1));
+  return `${stem}<span class="okurigana">${okuri}</span>`;
+}
+
+async function selectKanji(char, { updateHash = true } = {}) {
+  let item = state.kanjiMap.get(char);
+  if (!item) {
+    // Kanji might live in an unloaded grade chunk (e.g., deep link or Open component)
+    try {
+      await ensureAllChunksLoaded();
+      applyFiltersAndSort();
+      item = state.kanjiMap.get(char);
+    } catch {
+      return;
+    }
+  }
+  if (!item) return;
+
+  state.selectedChar = char;
+  state.lockedComponentKey = null;
+
+  const prevTile = els.grid.querySelector('.kanji-tile.is-selected');
+  if (prevTile) {
+    prevTile.classList.remove('is-selected');
+    prevTile.removeAttribute('aria-current');
+  }
+  const nextTile = els.grid.querySelector(`.kanji-tile[data-kanji="${CSS.escape(char)}"]`);
+  if (nextTile) {
+    nextTile.classList.add('is-selected');
+    nextTile.setAttribute('aria-current', 'true');
+  }
+
+  els.workspace.classList.add('has-inspector');
+  els.inspector.setAttribute('aria-hidden', 'false');
+  els.inspectorBackdrop.hidden = false;
+  els.inspectorBody.scrollTop = 0;
+
+  if (updateHash && decodeURIComponent(location.hash.slice(1)) !== char) {
+    history.replaceState(null, '', `#${encodeURIComponent(char)}`);
+  }
+
+  renderKanjiDetails(item);
+  updateNavButtons();
+
+  // Show loading shimmer only if shard isn't already in memory
+  const bucket = (char.codePointAt(0) % (state.strokeShardCount || 64)).toString(16).padStart(2, '0');
+  const alreadyCached = state.strokeShardCache.has(bucket);
+  if (!alreadyCached) {
+    animator.load([], []);
+    els.strokeStrip.innerHTML = '';
+    els.stageFrame.classList.add('is-loading');
+  }
+
+  try {
+    const strokeData = await fetchStrokeShard(char);
+    if (state.selectedChar !== char) return;
+    els.stageFrame.classList.remove('is-loading');
+    state.currentStrokeData = strokeData;
+
+    if (strokeData && strokeData.p) {
+      animator.load(strokeData.p, strokeData.t);
+      renderStrokeStrip(strokeData.p, strokeData.t);
+      renderVgComponents(strokeData.c || [], item);
+      animator.replay();
+    } else {
+      animator.load([], []);
+      els.strokeStrip.innerHTML = '';
+      renderVgComponents([], item);
+    }
+  } catch (err) {
+    console.error('Error loading strokes:', err);
+    if (state.selectedChar === char) {
+      els.stageFrame.classList.remove('is-loading');
+      els.stageCaption.textContent = 'Offline — tap canvas to retry';
+    }
+  }
+}
+
+function closeInspector() {
+  animator.stop();
+  state.selectedChar = null;
+  state.lockedComponentKey = null;
+  els.stageFrame.classList.remove('is-loading');
+  els.workspace.classList.remove('has-inspector');
+  els.inspector.setAttribute('aria-hidden', 'true');
+  els.inspectorBackdrop.hidden = true;
+
+  const prevTile = els.grid.querySelector('.kanji-tile.is-selected');
+  if (prevTile) {
+    prevTile.classList.remove('is-selected');
+    prevTile.removeAttribute('aria-current');
+  }
+
+  if (location.hash) {
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+}
+
+function renderKanjiDetails(item) {
+  const badges = [];
+  if (item.g) badges.push(`<span class="meta-badge meta-badge-accent">${formatGradeLabel(item.g)}</span>`);
+  badges.push(`<span class="meta-badge">${item.s} ${item.s === 1 ? 'stroke' : 'strokes'}</span>`);
+  if (item.j) badges.push(`<span class="meta-badge" title="Legacy 4-level JLPT from KANJIDIC2">JLPT ${item.j}</span>`);
+  if (item.f) badges.push(`<span class="meta-badge" title="Newspaper frequency rank">#${item.f}</span>`);
+  els.inspectorBadges.innerHTML = badges.join('');
+
+  els.detailMeanings.textContent = item.m.length ? item.m.join(', ') : 'No English meanings listed';
+
+  if (item.on.length) {
+    els.detailOn.innerHTML = item.on
+      .map((r) => `<span class="reading-pill reading-pill-on" lang="ja">${escapeHtml(r)}</span>`)
+      .join('');
+  } else {
+    els.detailOn.innerHTML = '<span class="reading-empty">—</span>';
+  }
+
+  if (item.kun.length) {
+    els.detailKun.innerHTML = item.kun
+      .map((r) => `<span class="reading-pill reading-pill-kun" lang="ja">${formatKunReading(r)}</span>`)
+      .join('');
+  } else {
+    els.detailKun.innerHTML = '<span class="reading-empty">—</span>';
+  }
+
+  const nanori = item.nanori || [];
+  if (nanori.length) {
+    els.rowNanori.hidden = false;
+    renderNanori(nanori, false);
+  } else {
+    els.rowNanori.hidden = true;
+    els.detailNanori.innerHTML = '';
+  }
+
+  const radInfo = item.r ? state.radicals[String(item.r)] : null;
+  if (radInfo) {
+    const [radGlyph, radName] = radInfo;
+    els.detailRadical.hidden = false;
+    els.detailRadical.innerHTML = `
+      <span class="radical-glyph" lang="ja">${radGlyph}</span>
+      <div class="radical-info">
+        <div class="radical-title">Classical Radical #${item.r} &middot; ${escapeHtml(radName)}</div>
+        <div class="radical-sub">Kangxi部首 (KANJIDIC2)</div>
+      </div>
+      <button type="button" class="comp-action-btn" data-filter-comp="${radGlyph}">Filter</button>
+    `;
+  } else {
+    els.detailRadical.hidden = true;
+  }
+
+  const krad = item.krad || [];
+  if (krad.length) {
+    els.kradBlock.hidden = false;
+    els.detailKrad.innerHTML = krad
+      .map((rawGlyph) => {
+        const displayGlyph = normalizeKradDisplay(rawGlyph);
+        const linked = state.kanjiMap.get(displayGlyph) || state.kanjiMap.get(rawGlyph);
+        const hint = linked && linked.m[0] ? `<small>${escapeHtml(linked.m[0])}</small>` : '';
+        return `<button type="button" class="krad-chip" data-krad-raw="${rawGlyph}" data-krad-display="${displayGlyph}" title="Filter grid by part ${displayGlyph}">
+          <span lang="ja">${displayGlyph}</span>${hint}
+        </button>`;
+      })
+      .join('');
+  } else {
+    els.kradBlock.hidden = true;
+    els.detailKrad.innerHTML = '';
+  }
+}
+
+function renderNanori(nanori, expanded) {
+  const MAX_PREVIEW = 6;
+  const shown = expanded ? nanori : nanori.slice(0, MAX_PREVIEW);
+  const pills = shown
+    .map((r) => `<span class="reading-pill reading-pill-nanori" lang="ja">${escapeHtml(r)}</span>`)
+    .join('');
+  const toggleBtn = nanori.length > MAX_PREVIEW
+    ? `<button type="button" class="nanori-toggle" id="btn-nanori-toggle">${expanded ? 'Show less' : `+${nanori.length - MAX_PREVIEW} more`}</button>`
+    : '';
+  els.detailNanori.innerHTML = pills + toggleBtn;
+
+  const btn = document.getElementById('btn-nanori-toggle');
+  if (btn) {
+    btn.addEventListener('click', () => renderNanori(nanori, !expanded));
+  }
+}
+
+function renderStrokeStrip(paths, types) {
+  els.strokeStrip.innerHTML = '';
+  state.strokePillEls = [];
+  const frag = document.createDocumentFragment();
+
+  paths.forEach((_, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'stroke-pill';
+    const typeChar = (types[idx] || '').slice(0, 1);
+    btn.innerHTML = `<span>${idx + 1}</span>${typeChar ? `<span class="stroke-type-char" lang="ja">${typeChar}</span>` : ''}`;
+    btn.title = `Animate from stroke ${idx + 1}`;
+    btn.addEventListener('click', () => animator.jumpToStroke(idx));
+    frag.appendChild(btn);
+    state.strokePillEls.push(btn);
+  });
+
+  els.strokeStrip.appendChild(frag);
+}
+
+function renderVgComponents(components, item) {
+  els.detailVgComponents.innerHTML = '';
+
+  if (!components.length) {
+    els.componentsHint.hidden = true;
+    els.detailVgComponents.innerHTML = `<p class="comp-none">Atomic character — not broken into smaller KanjiVG sub-components.</p>`;
+    return;
+  }
+
+  els.componentsHint.hidden = false;
+  const frag = document.createDocumentFragment();
+
+  components.forEach((comp, idx) => {
+    const key = `${comp.el}-${idx}`;
+    const linked = state.kanjiMap.get(comp.el) || (comp.orig ? state.kanjiMap.get(comp.orig) : null);
+    const meaningText = linked && linked.m[0] ? linked.m.slice(0, 2).join(', ') : '';
+    const posLabel = comp.pos ? (POSITION_LABELS[comp.pos] || comp.pos) : '';
+    const strokeRange = comp.s.length === 1
+      ? `stroke ${comp.s[0] + 1}`
+      : `${comp.s.length} strokes`;
+
+    const row = document.createElement('div');
+    row.className = `comp-item${comp.d > 1 ? ' is-sub' : ''}`;
+    row.dataset.compKey = key;
+
+    const badges = [];
+    if (comp.rad === 'general') badges.push('<span class="comp-badge comp-badge-rad">Radical</span>');
+    else if (comp.rad === 'tradit') badges.push('<span class="comp-badge comp-badge-rad">Trad. Radical</span>');
+    if (comp.phon) badges.push('<span class="comp-badge comp-badge-phon">Phonetic</span>');
+    if (posLabel) badges.push(`<span class="comp-badge comp-badge-pos">${escapeHtml(posLabel)}</span>`);
+
+    const openTarget = (state.allCharsSet.has(comp.el) || state.kanjiMap.has(comp.el))
+      ? comp.el
+      : (comp.orig && (state.allCharsSet.has(comp.orig) || state.kanjiMap.has(comp.orig)) ? comp.orig : null);
+
+    row.innerHTML = `
+      <button type="button" class="comp-main" aria-label="Highlight ${comp.el} strokes">
+        <span class="comp-glyph" lang="ja">${escapeHtml(comp.el)}</span>
+        <span class="comp-text">
+          <span class="comp-line1">
+            ${meaningText ? `<span class="comp-meaning">${escapeHtml(meaningText)}</span>` : `<span class="comp-meaning">Component ${escapeHtml(comp.el)}</span>`}
+            ${comp.orig ? `<span class="comp-orig" lang="ja">(from ${escapeHtml(comp.orig)})</span>` : ''}
+          </span>
+          <span class="comp-line2">
+            ${badges.join('')}
+            <span>${strokeRange}</span>
+          </span>
+        </span>
+      </button>
+      <div class="comp-actions">
+        <button type="button" class="comp-action-btn" data-filter-comp="${escapeHtml(comp.el)}" title="Filter grid by ${escapeHtml(comp.el)}">Filter</button>
+        ${openTarget && openTarget !== item.k ? `<button type="button" class="comp-action-btn" data-open-kanji="${escapeHtml(openTarget)}" title="Inspect ${escapeHtml(openTarget)}">Open</button>` : ''}
+      </div>
+    `;
+
+    const captionLabel = `${comp.el}${comp.orig ? ` (${comp.orig})` : ''}${meaningText ? ` · ${meaningText}` : ''}`;
+
+    const applyHighlight = () => {
+      animator.highlightStrokes(comp.s, captionLabel);
+      syncAnimatorControls({
+        isPlaying: animator.isPlaying,
+        completedCount: animator.completedCount,
+        activeIndex: animator.activeIndex,
+        currentDisplay: animator.activeIndex >= 0 ? animator.activeIndex + 1 : animator.completedCount,
+        total: animator.total,
+        speed: animator.speed,
+        showNumbers: animator.showNumbers,
+      });
+    };
+
+    const clearHighlightIfUnlocked = () => {
+      if (state.lockedComponentKey) return;
+      animator.highlightStrokes([], '');
+      syncAnimatorControls({
+        isPlaying: animator.isPlaying,
+        completedCount: animator.completedCount,
+        activeIndex: animator.activeIndex,
+        currentDisplay: animator.activeIndex >= 0 ? animator.activeIndex + 1 : animator.completedCount,
+        total: animator.total,
+        speed: animator.speed,
+        showNumbers: animator.showNumbers,
+      });
+    };
+
+    row.addEventListener('mouseenter', () => {
+      if (!state.lockedComponentKey) applyHighlight();
+    });
+    row.addEventListener('mouseleave', clearHighlightIfUnlocked);
+
+    const mainBtn = row.querySelector('.comp-main');
+    mainBtn.addEventListener('click', () => {
+      const wasLocked = state.lockedComponentKey === key;
+      els.detailVgComponents.querySelectorAll('.comp-item.is-locked')
+        .forEach((el) => el.classList.remove('is-locked'));
+
+      if (wasLocked) {
+        state.lockedComponentKey = null;
+        clearHighlightIfUnlocked();
+      } else {
+        state.lockedComponentKey = key;
+        row.classList.add('is-locked');
+        applyHighlight();
+      }
+    });
+
+    frag.appendChild(row);
+  });
+
+  els.detailVgComponents.appendChild(frag);
+}
+
+async function setComponentFilter(rawGlyph, displayGlyph = normalizeKradDisplay(rawGlyph)) {
+  state.componentFilter = { glyph: rawGlyph, display: displayGlyph };
+  els.activeComponentGlyph.textContent = displayGlyph;
+  els.activeComponentChip.hidden = false;
+  applyFiltersAndSort();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (window.innerWidth < 960) {
+    closeInspector();
+  }
+  // Load remaining grades so component matches span all 2,136 kanji
+  await ensureAllChunksLoaded(() => applyFiltersAndSort());
+  applyFiltersAndSort();
+}
+
+function clearComponentFilter() {
+  state.componentFilter = null;
+  els.activeComponentChip.hidden = true;
+  applyFiltersAndSort();
+}
+
+function resetAllFilters() {
+  state.gradeFilter = 'all';
+  state.componentFilter = null;
+  state.searchQuery = '';
+  els.searchInput.value = '';
+  els.searchClear.hidden = true;
+  els.searchWrap.classList.remove('has-value');
+  els.activeComponentChip.hidden = true;
+
+  els.gradeFilters.querySelectorAll('.filter-pill').forEach((pill) => {
+    const active = pill.dataset.grade === 'all';
+    pill.classList.toggle('is-active', active);
+    pill.setAttribute('aria-selected', String(active));
+  });
+
+  applyFiltersAndSort();
+}
+
+function updateNavButtons() {
+  if (!state.selectedChar) return;
+  const idx = state.filtered.findIndex((item) => item.k === state.selectedChar);
+  els.btnPrevKanji.disabled = idx <= 0;
+  els.btnNextKanji.disabled = idx === -1 || idx >= state.filtered.length - 1;
+}
+
+function stepKanji(delta) {
+  if (!state.selectedChar) return;
+  const idx = state.filtered.findIndex((item) => item.k === state.selectedChar);
+  if (idx === -1) return;
+  const next = state.filtered[idx + delta];
+  if (next) {
+    selectKanji(next.k);
+  }
+}
+
+async function downloadAllForOffline() {
+  els.btnOfflineSync.disabled = true;
+  const chunkUrls = state.chunksManifest.map((c) => `data/chunks/${c.id}.json`);
+  const strokeUrls = Array.from(
+    { length: state.strokeShardCount || 64 },
+    (_, i) => `data/strokes/${i.toString(16).padStart(2, '0')}.json`
+  );
+  const allUrls = [...chunkUrls, ...strokeUrls];
+  let done = 0;
+
+  els.offlineSyncStatus.textContent = `0 / ${allUrls.length} files`;
+
+  try {
+    for (let i = 0; i < allUrls.length; i += 4) {
+      const batch = allUrls.slice(i, i + 4);
+      await Promise.all(
+        batch.map(async (url) => {
+          await cachedFetchJson(url, 20000);
+          done += 1;
+          els.offlineSyncStatus.textContent = `${done} / ${allUrls.length} files`;
+        })
+      );
+    }
+    // Register any newly downloaded chunks into memory too
+    for (const c of state.chunksManifest) {
+      if (!state.loadedChunkIds.has(c.id)) {
+        const items = state.jsonCache.get(`data/chunks/${c.id}.json`);
+        if (items) registerChunkItems(c, items);
+      }
+    }
+    applyFiltersAndSort({ preserveScroll: true });
+    els.offlineSyncStatus.textContent = 'All 2,136 kanji saved offline';
+    els.btnOfflineSync.textContent = 'Saved offline';
+  } catch (err) {
+    console.error('Offline sync failed:', err);
+    els.offlineSyncStatus.textContent = 'Download interrupted — try again';
+    els.btnOfflineSync.disabled = false;
+  }
+}
+
+function bindEvents() {
+  // Keep --header-h accurate for desktop sticky inspector
+  const updateHeaderHeight = () => {
+    const h = Math.ceil(els.header.getBoundingClientRect().height);
+    document.documentElement.style.setProperty('--header-h', `${h}px`);
+  };
+  updateHeaderHeight();
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(updateHeaderHeight).observe(els.header);
+  }
+
+  // Progressive rendering + automatic lazy grade chunk loading on scroll
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      if (state.renderedCount < state.filtered.length) {
+        renderNextBatch();
+      } else if (!state.searchQuery.trim() && !state.componentFilter && state.sortBy === 'grade') {
+        loadNextChunkInOrder();
+      }
+    },
+    { rootMargin: '400px' }
+  );
+  observer.observe(els.sentinel);
+
+  els.btnLoadMore.addEventListener('click', () => {
+    loadNextChunkInOrder();
+  });
+
+  els.btnRetryLoad.addEventListener('click', () => {
+    els.errorState.hidden = true;
+    initLoad();
+  });
+
+  els.brandReset.addEventListener('click', (e) => {
+    e.preventDefault();
+    resetAllFilters();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  // Search input (instant on loaded chunks + automatically fetches remaining chunks on demand)
+  let searchTimer = null;
+  els.searchInput.addEventListener('input', () => {
+    const val = els.searchInput.value;
+    els.searchClear.hidden = !val;
+    els.searchWrap.classList.toggle('has-value', Boolean(val));
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      state.searchQuery = val;
+      applyFiltersAndSort();
+      if (val.trim()) {
+        await ensureAllChunksLoaded(() => applyFiltersAndSort());
+        applyFiltersAndSort();
+      }
+    }, 90);
+  });
+
+  els.searchClear.addEventListener('click', () => {
+    els.searchInput.value = '';
+    els.searchClear.hidden = true;
+    els.searchWrap.classList.remove('has-value');
+    state.searchQuery = '';
+    applyFiltersAndSort();
+    els.searchInput.focus();
+  });
+
+  // Grade filter pills — load only the requested grade's chunk(s)
+  els.gradeFilters.addEventListener('click', async (e) => {
+    const pill = e.target.closest('.filter-pill');
+    if (!pill) return;
+    const targetGrade = pill.dataset.grade;
+    state.gradeFilter = targetGrade;
+    els.gradeFilters.querySelectorAll('.filter-pill').forEach((p) => {
+      const active = p === pill;
+      p.classList.toggle('is-active', active);
+      p.setAttribute('aria-selected', String(active));
+    });
+
+    try {
+      await ensureGradeLoaded(targetGrade);
+      applyFiltersAndSort();
+    } catch (err) {
+      console.error('Failed loading grade:', targetGrade, err);
+      els.resultCount.textContent = 'Failed to load grade';
+    }
+  });
+
+  els.clearComponentFilter.addEventListener('click', clearComponentFilter);
+  els.btnResetEmpty.addEventListener('click', resetAllFilters);
+
+  els.sortSelect.addEventListener('change', async () => {
+    state.sortBy = els.sortSelect.value;
+    applyFiltersAndSort();
+    if (state.sortBy !== 'grade') {
+      await ensureAllChunksLoaded(() => applyFiltersAndSort());
+      applyFiltersAndSort();
+    }
+  });
+
+  // Grid tile click
+  els.grid.addEventListener('click', (e) => {
+    const tile = e.target.closest('.kanji-tile');
+    if (!tile) return;
+    selectKanji(tile.dataset.kanji);
+  });
+
+  // Inspector controls
+  els.btnCloseInspector.addEventListener('click', closeInspector);
+  els.inspectorBackdrop.addEventListener('click', closeInspector);
+  els.btnPrevKanji.addEventListener('click', () => stepKanji(-1));
+  els.btnNextKanji.addEventListener('click', () => stepKanji(1));
+
+  els.stageFrame.addEventListener('click', () => {
+    if (!animator.total && state.selectedChar) {
+      // Retry fetching strokes if previously failed
+      selectKanji(state.selectedChar, { updateHash: false });
+      return;
+    }
+    if (state.lockedComponentKey) {
+      state.lockedComponentKey = null;
+      els.detailVgComponents.querySelectorAll('.comp-item.is-locked')
+        .forEach((el) => el.classList.remove('is-locked'));
+      animator.highlightStrokes([], '');
+    }
+    animator.replay();
+  });
+
+  els.btnPlay.addEventListener('click', () => animator.togglePlay());
+  els.btnPrevStroke.addEventListener('click', () => animator.stepPrev());
+  els.btnNextStroke.addEventListener('click', () => animator.stepNext());
+
+  els.btnSpeed.addEventListener('click', () => {
+    const nextIdx = (SPEEDS.indexOf(animator.speed) + 1) % SPEEDS.length;
+    animator.setSpeed(SPEEDS[nextIdx]);
+  });
+
+  els.btnNumbers.addEventListener('click', () => {
+    animator.setShowNumbers(!animator.showNumbers);
+  });
+
+  // Delegated component Filter / Open buttons inside inspector
+  els.inspectorBody.addEventListener('click', (e) => {
+    const filterBtn = e.target.closest('[data-filter-comp]');
+    if (filterBtn) {
+      const glyph = filterBtn.dataset.filterComp;
+      setComponentFilter(glyph, glyph);
+      return;
+    }
+
+    const openBtn = e.target.closest('[data-open-kanji]');
+    if (openBtn) {
+      selectKanji(openBtn.dataset.openKanji);
+      return;
+    }
+
+    const kradChip = e.target.closest('.krad-chip');
+    if (kradChip) {
+      setComponentFilter(kradChip.dataset.kradRaw, kradChip.dataset.kradDisplay);
+    }
+  });
+
+  // About / Offline Sync dialog
+  els.btnAbout.addEventListener('click', () => {
+    if (typeof els.aboutDialog.showModal === 'function') {
+      els.aboutDialog.showModal();
+    }
+  });
+  els.btnCloseAbout.addEventListener('click', () => els.aboutDialog.close());
+  els.aboutDialog.addEventListener('click', (e) => {
+    if (e.target === els.aboutDialog) els.aboutDialog.close();
+  });
+  els.btnOfflineSync.addEventListener('click', downloadAllForOffline);
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+    if (e.key === '/' && !isTyping && !els.aboutDialog.open) {
+      e.preventDefault();
+      els.searchInput.focus();
+      els.searchInput.select();
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      if (els.aboutDialog.open) {
+        els.aboutDialog.close();
+      } else if (state.selectedChar) {
+        closeInspector();
+      } else if (document.activeElement === els.searchInput) {
+        els.searchInput.blur();
+      }
+      return;
+    }
+
+    if (isTyping || els.aboutDialog.open || !state.selectedChar) return;
+
+    if (e.key === ' ') {
+      e.preventDefault();
+      animator.togglePlay();
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      stepKanji(-1);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      stepKanji(1);
+    }
+  });
+
+  // PWA install prompt
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    els.btnInstall.hidden = false;
+  });
+
+  els.btnInstall.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    els.btnInstall.hidden = true;
+  });
+
+  window.addEventListener('appinstalled', () => {
+    els.btnInstall.hidden = true;
+    deferredInstallPrompt = null;
+  });
+
+  // Handle hash navigation
+  window.addEventListener('hashchange', () => {
+    const hashChar = decodeURIComponent(location.hash.slice(1));
+    if (hashChar) {
+      selectKanji(hashChar, { updateHash: false });
+    }
+  });
+}
+
+function scheduleServiceWorkerRegistration() {
+  if (!('serviceWorker' in navigator)) return;
+
+  // Register SW on HTTPS deployments for full offline PWA support.
+  // On local HTTP dev/preview servers, unregister any stale SW so updates
+  // are always fresh and local proxy tunnels never hit SW fetch conflicts.
+  if (location.protocol !== 'https:') {
+    navigator.serviceWorker.getRegistrations()
+      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+      .catch(() => {});
+    return;
+  }
+
+  const register = () => {
+    navigator.serviceWorker.register('./sw.js').catch((err) => {
+      console.warn('Service worker registration failed:', err);
+    });
+  };
+  // Defer registration until after initial grid has painted so it never competes with startup
+  if ('requestIdleCallback' in window) {
+    requestIdleCallback(register, { timeout: 2000 });
+  } else {
+    setTimeout(register, 1200);
+  }
+}
+
+async function initLoad() {
+  showSkeletons(28);
+  els.resultCount.textContent = 'Loading…';
+
+  try {
+    // Load only meta (~2.4 KB gz) + Grade 1 (~5.1 KB gz) in parallel for instant startup
+    const [metaPayload, g1Items] = await Promise.all([
+      cachedFetchJson('data/meta.json'),
+      cachedFetchJson('data/chunks/g1.json'),
+    ]);
+
+    state.meta = metaPayload.meta;
+    state.radicals = metaPayload.radicals || {};
+    state.allCharsSet = new Set(Array.from(metaPayload.chars || ''));
+    state.chunksManifest = metaPayload.meta.chunks || [];
+    state.strokeShardCount = metaPayload.meta.strokeShards || 64;
+
+    const g1Meta = state.chunksManifest.find((c) => c.id === 'g1') || { id: 'g1', offset: 0 };
+    registerChunkItems(g1Meta, g1Items);
+
+    els.datasetCount.textContent = `${state.meta.count.toLocaleString()} Jōyō Kanji`;
+    els.dialogVersion.textContent =
+      `Data: KANJIDIC2 ${state.meta.kanjidic2Date || state.meta.kanjidic2Version} · ${state.meta.kanjivgVersion}`;
+
+    applyFiltersAndSort();
+
+    // Register SW only after first paint is done
+    scheduleServiceWorkerRegistration();
+
+    // Open kanji from URL hash if provided
+    const initialChar = decodeURIComponent(location.hash.slice(1));
+    if (initialChar) {
+      selectKanji(initialChar, { updateHash: false });
+    }
+  } catch (err) {
+    console.error('Failed to initialize ZuKanji:', err);
+    els.grid.innerHTML = '';
+    els.resultCount.textContent = 'Offline';
+    els.errorCopy.textContent = 'Could not fetch initial kanji data. Check your connection and retry.';
+    els.errorState.hidden = false;
+  }
+}
+
+bindEvents();
+initLoad();

@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>ZuKanji — Kanji Stroke Order &amp; Component Explorer</title>
+  <meta name="description" content="Explore 2,136 Jōyō kanji with animated Japanese stroke order, interactive structural components, readings, and meanings. Offline-ready PWA.">
+  <meta name="theme-color" content="#F6F2EA">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="ZuKanji">
+
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+
+  <!-- Preload tiny startup data (~7.5 KB gzipped total) for instant first paint -->
+  <link rel="preload" href="data/meta.json" as="fetch" crossorigin>
+  <link rel="preload" href="data/chunks/g1.json" as="fetch" crossorigin>
+
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <a href="#top" class="brand-link" id="brand-reset" aria-label="ZuKanji home — reset filters">
+          <span class="brand-seal" aria-hidden="true">図</span>
+          <div class="brand-text">
+            <h1 class="brand-title">ZuKanji</h1>
+            <span class="brand-sub" id="dataset-count">2,136 Jōyō Kanji</span>
+          </div>
+        </a>
+      </div>
+
+      <div class="search-wrap" role="search">
+        <svg class="search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M13.6 13.6L17.5 17.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <input
+          type="search"
+          id="search-input"
+          class="search-input"
+          placeholder="Search kanji, meaning, reading, romaji…"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          aria-label="Search kanji by character, meaning, reading, or romaji"
+        >
+        <button type="button" id="search-clear" class="search-clear" hidden aria-label="Clear search">
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <kbd class="search-kbd" aria-hidden="true">/</kbd>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" id="btn-install" class="icon-btn install-btn" hidden title="Install ZuKanji app">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M10 3v9m0 0l-3.5-3.5M10 12l3.5-3.5M4 15.5h12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Install</span>
+        </button>
+        <button type="button" id="btn-about" class="icon-btn" title="Offline cache, credits &amp; shortcuts" aria-label="Offline cache, dataset credits and keyboard shortcuts">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M10 9.2V14M10 6.5v.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <nav class="filter-bar" aria-label="Filter kanji by school grade">
+      <div class="filter-scroll" id="grade-filters" role="tablist" aria-label="Grade filter">
+        <button type="button" class="filter-pill is-active" data-grade="all" role="tab" aria-selected="true">All</button>
+        <button type="button" class="filter-pill" data-grade="1" role="tab" aria-selected="false">Grade 1</button>
+        <button type="button" class="filter-pill" data-grade="2" role="tab" aria-selected="false">Grade 2</button>
+        <button type="button" class="filter-pill" data-grade="3" role="tab" aria-selected="false">Grade 3</button>
+        <button type="button" class="filter-pill" data-grade="4" role="tab" aria-selected="false">Grade 4</button>
+        <button type="button" class="filter-pill" data-grade="5" role="tab" aria-selected="false">Grade 5</button>
+        <button type="button" class="filter-pill" data-grade="6" role="tab" aria-selected="false">Grade 6</button>
+        <button type="button" class="filter-pill" data-grade="8" role="tab" aria-selected="false">Secondary</button>
+      </div>
+
+      <div class="filter-meta">
+        <div id="active-component-chip" class="active-chip" hidden>
+          <span class="active-chip-label">Component</span>
+          <span class="active-chip-glyph" id="active-component-glyph"></span>
+          <button type="button" id="clear-component-filter" class="active-chip-clear" aria-label="Remove component filter">&times;</button>
+        </div>
+
+        <label class="sort-wrap" for="sort-select">
+          <span class="sr-only">Sort kanji</span>
+          <select id="sort-select" class="sort-select">
+            <option value="grade">Sort: Grade</option>
+            <option value="strokes">Sort: Strokes</option>
+            <option value="freq">Sort: Frequency</option>
+          </select>
+        </label>
+
+        <span class="result-count" id="result-count" aria-live="polite">Loading…</span>
+      </div>
+    </nav>
+  </header>
+
+  <div class="workspace" id="workspace">
+    <main class="grid-column" id="main-content">
+      <div class="kanji-grid" id="kanji-grid" role="list" aria-label="Kanji characters"></div>
+
+      <div class="grid-footer" id="grid-footer" hidden>
+        <span class="grid-footer-status" id="grid-footer-status"></span>
+        <button type="button" id="btn-load-more" class="btn-secondary">Load more</button>
+      </div>
+
+      <div class="grid-sentinel" id="grid-sentinel" aria-hidden="true"></div>
+
+      <div class="empty-state" id="empty-state" hidden>
+        <div class="empty-glyph" aria-hidden="true">無</div>
+        <h2 class="empty-title">No matching kanji</h2>
+        <p class="empty-copy">Try searching by English meaning, hiragana, katakana, romaji, or clear the active filter.</p>
+        <button type="button" id="btn-reset-empty" class="btn-secondary">Reset filters</button>
+      </div>
+
+      <div class="empty-state" id="error-state" hidden>
+        <div class="empty-glyph" aria-hidden="true">再</div>
+        <h2 class="empty-title">Couldn&rsquo;t load kanji data</h2>
+        <p class="empty-copy" id="error-copy">Check your connection and try again.</p>
+        <button type="button" id="btn-retry-load" class="btn-secondary">Retry</button>
+      </div>
+    </main>
+
+    <div class="inspector-backdrop" id="inspector-backdrop" hidden></div>
+
+    <aside class="inspector" id="inspector" aria-label="Kanji stroke animation and details" aria-hidden="true">
+      <div class="inspector-topbar">
+        <div class="inspector-nav">
+          <button type="button" id="btn-prev-kanji" class="nav-btn" title="Previous kanji (←)" aria-label="Previous kanji">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <button type="button" id="btn-next-kanji" class="nav-btn" title="Next kanji (→)" aria-label="Next kanji">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="inspector-badges" id="inspector-badges"></div>
+
+        <button type="button" id="btn-close-inspector" class="nav-btn close-btn" title="Close (Esc)" aria-label="Close kanji details">
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="inspector-body" id="inspector-body">
+        <!-- Stroke Animation Stage -->
+        <section class="stage-section" aria-label="Stroke order animation">
+          <div class="stage-frame" id="stage-frame">
+            <svg
+              id="stroke-svg"
+              class="stroke-svg"
+              viewBox="0 0 109 109"
+              role="img"
+              aria-label="Animated kanji stroke order diagram"
+            >
+              <!-- Practice square crosshair guides (masume) -->
+              <g class="masume-guides" aria-hidden="true">
+                <line x1="54.5" y1="4" x2="54.5" y2="105"/>
+                <line x1="4" y1="54.5" x2="105" y2="54.5"/>
+                <line x1="4" y1="4" x2="105" y2="105" class="masume-diag"/>
+                <line x1="105" y1="4" x2="4" y2="105" class="masume-diag"/>
+              </g>
+              <g id="svg-ghost-layer" class="svg-ghost-layer"></g>
+              <g id="svg-highlight-layer" class="svg-highlight-layer"></g>
+              <g id="svg-stroke-layer" class="svg-stroke-layer"></g>
+              <g id="svg-tip-layer" class="svg-tip-layer">
+                <circle id="brush-tip" class="brush-tip" cx="0" cy="0" r="3.4" opacity="0"/>
+              </g>
+              <g id="svg-number-layer" class="svg-number-layer"></g>
+            </svg>
+
+            <div class="stage-caption" id="stage-caption" aria-live="polite"></div>
+          </div>
+
+          <div class="stage-controls" role="toolbar" aria-label="Animation playback controls">
+            <button type="button" id="btn-play" class="ctrl-btn ctrl-primary" title="Play or pause animation (Space)" aria-label="Play or pause stroke animation">
+              <svg id="icon-play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M4.2 3.1a.7.7 0 0 1 1.06-.6l7.8 4.9a.7.7 0 0 1 0 1.2l-7.8 4.9a.7.7 0 0 1-1.06-.6V3.1z"/>
+              </svg>
+              <svg id="icon-pause" viewBox="0 0 16 16" fill="currentColor" hidden aria-hidden="true">
+                <rect x="3.5" y="2.8" width="3.2" height="10.4" rx="1"/>
+                <rect x="9.3" y="2.8" width="3.2" height="10.4" rx="1"/>
+              </svg>
+              <span id="btn-play-label">Replay</span>
+            </button>
+
+            <div class="ctrl-group">
+              <button type="button" id="btn-prev-stroke" class="ctrl-btn" title="Previous stroke" aria-label="Step back one stroke">
+                <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M9.8 3.5L5.3 8l4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+              <span class="stroke-counter" id="stroke-counter">0 / 0</span>
+              <button type="button" id="btn-next-stroke" class="ctrl-btn" title="Next stroke" aria-label="Step forward one stroke">
+                <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M6.2 3.5L10.7 8l-4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+
+            <div class="ctrl-group">
+              <button type="button" id="btn-speed" class="ctrl-btn ctrl-text" title="Animation speed" aria-label="Change animation speed">1&times;</button>
+              <button type="button" id="btn-numbers" class="ctrl-btn ctrl-text is-active" title="Toggle stroke numbers" aria-pressed="true" aria-label="Toggle stroke numbers">#</button>
+            </div>
+          </div>
+
+          <div class="stroke-strip" id="stroke-strip" aria-label="Individual strokes"></div>
+        </section>
+
+        <!-- Meanings -->
+        <section class="detail-section" aria-labelledby="heading-meanings">
+          <h2 class="section-label" id="heading-meanings">Meanings</h2>
+          <p class="meanings-primary" id="detail-meanings"></p>
+        </section>
+
+        <!-- Readings -->
+        <section class="detail-section" aria-labelledby="heading-readings">
+          <h2 class="section-label" id="heading-readings">Readings</h2>
+          <div class="readings-grid">
+            <div class="reading-row" id="row-on">
+              <span class="reading-tag reading-tag-on">On&rsquo;yomi <small>音</small></span>
+              <div class="reading-chips" id="detail-on"></div>
+            </div>
+            <div class="reading-row" id="row-kun">
+              <span class="reading-tag reading-tag-kun">Kun&rsquo;yomi <small>訓</small></span>
+              <div class="reading-chips" id="detail-kun"></div>
+            </div>
+            <div class="reading-row" id="row-nanori" hidden>
+              <span class="reading-tag reading-tag-nanori">Nanori <small>名</small></span>
+              <div class="reading-chips" id="detail-nanori"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Components & Radical -->
+        <section class="detail-section" aria-labelledby="heading-components">
+          <div class="section-header-row">
+            <h2 class="section-label" id="heading-components">Components</h2>
+            <span class="section-hint" id="components-hint">Tap or hover to highlight strokes</span>
+          </div>
+
+          <div class="radical-card" id="detail-radical"></div>
+
+          <div class="components-list" id="detail-vg-components"></div>
+
+          <div class="krad-block" id="krad-block" hidden>
+            <h3 class="subsection-label">Visual Parts <span class="subsection-source">KRADFILE</span></h3>
+            <div class="krad-chips" id="detail-krad"></div>
+          </div>
+        </section>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Credits, Offline Sync & Shortcuts Modal -->
+  <dialog class="about-dialog" id="about-dialog" aria-labelledby="about-title">
+    <div class="dialog-header">
+      <div class="dialog-brand">
+        <span class="brand-seal brand-seal-sm" aria-hidden="true">図</span>
+        <h2 id="about-title">About ZuKanji</h2>
+      </div>
+      <button type="button" id="btn-close-about" class="nav-btn" aria-label="Close dialog">&times;</button>
+    </div>
+    <div class="dialog-body">
+      <p>
+        ZuKanji is a fast, offline-ready kanji explorer covering all <strong>2,136 Jōyō kanji</strong>
+        with animated Japanese stroke order, interactive component breakdown, readings, and meanings.
+      </p>
+
+      <h3>Offline Storage</h3>
+      <div class="offline-box">
+        <p class="offline-desc">Grades and stroke animations are cached automatically as you browse. You can also save all 2,136 kanji at once for offline use (~1.1 MB).</p>
+        <div class="offline-actions">
+          <button type="button" id="btn-offline-sync" class="btn-secondary">Download all for offline</button>
+          <span class="offline-status" id="offline-sync-status"></span>
+        </div>
+      </div>
+
+      <h3>Keyboard Shortcuts</h3>
+      <ul class="shortcut-list">
+        <li><kbd>/</kbd> Focus search</li>
+        <li><kbd>Space</kbd> Play / pause or replay strokes</li>
+        <li><kbd>&larr;</kbd> <kbd>&rarr;</kbd> Previous / next kanji</li>
+        <li><kbd>Esc</kbd> Close inspector</li>
+      </ul>
+
+      <h3>Open Data Attribution</h3>
+      <ul class="credit-list">
+        <li>
+          <strong>Stroke order &amp; component trees:</strong>
+          <a href="https://kanjivg.tagaini.net/" target="_blank" rel="noopener">KanjiVG</a>
+          &copy; Ulrich Apel (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>).
+        </li>
+        <li>
+          <strong>Readings, meanings &amp; metadata:</strong>
+          <a href="https://www.edrdg.org/wiki/KANJIDIC_Project.html" target="_blank" rel="noopener">KANJIDIC2</a>
+          &amp; <a href="https://www.edrdg.org/krad/kradinf.html" target="_blank" rel="noopener">KRADFILE</a>
+          by EDRDG (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>),
+          JSON via <a href="https://github.com/scriptin/jmdict-simplified" target="_blank" rel="noopener">jmdict-simplified</a>.
+        </li>
+      </ul>
+      <p class="dialog-version" id="dialog-version"></p>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
