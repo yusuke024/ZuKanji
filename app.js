@@ -82,6 +82,8 @@ const els = {
 
   inspectorBackdrop: document.getElementById('inspector-backdrop'),
   inspector: document.getElementById('inspector'),
+  inspectorHandle: document.getElementById('inspector-handle'),
+  inspectorTopbar: document.querySelector('.inspector-topbar'),
   inspectorBody: document.getElementById('inspector-body'),
   inspectorBadges: document.getElementById('inspector-badges'),
   btnPrevKanji: document.getElementById('btn-prev-kanji'),
@@ -638,6 +640,7 @@ async function selectKanji(char, { updateHash = true } = {}) {
     nextTile.setAttribute('aria-current', 'true');
   }
 
+  resetInspectorDragStyles();
   els.workspace.classList.add('has-inspector');
   els.inspector.setAttribute('aria-hidden', 'false');
   els.inspectorBackdrop.hidden = false;
@@ -684,11 +687,19 @@ async function selectKanji(char, { updateHash = true } = {}) {
   }
 }
 
+function resetInspectorDragStyles() {
+  els.inspector.classList.remove('is-dragging');
+  els.inspectorBackdrop.classList.remove('is-dragging');
+  els.inspector.style.transform = '';
+  els.inspectorBackdrop.style.opacity = '';
+}
+
 function closeInspector() {
   animator.stop();
   state.selectedChar = null;
   state.lockedComponentKey = null;
   els.stageFrame.classList.remove('is-loading');
+  resetInspectorDragStyles();
   els.workspace.classList.remove('has-inspector');
   els.inspector.setAttribute('aria-hidden', 'true');
   els.inspectorBackdrop.hidden = true;
@@ -1215,6 +1226,160 @@ async function downloadAllForOffline() {
   }
 }
 
+function bindInspectorSwipe() {
+  const isMobileSheetActive = () => window.innerWidth < 960 && Boolean(state.selectedChar);
+
+  let eligible = false;
+  let dragging = false;
+  let startedInHeader = false;
+  let startX = 0;
+  let startY = 0;
+  let lastY = 0;
+  let lastTime = 0;
+  let offsetY = 0;
+  let velocityY = 0;
+  let activePointerId = null;
+
+  const beginTracking = (clientX, clientY, target) => {
+    startedInHeader = Boolean(target && target.closest('#inspector-handle, .inspector-topbar'));
+    eligible = startedInHeader || els.inspectorBody.scrollTop <= 0;
+    dragging = false;
+    startX = clientX;
+    startY = clientY;
+    lastY = clientY;
+    lastTime = performance.now();
+    offsetY = 0;
+    velocityY = 0;
+  };
+
+  const applyDragMove = (clientX, clientY, preventDefaultFn) => {
+    if (!eligible || !isMobileSheetActive()) return;
+    const dx = clientX - startX;
+    const dy = clientY - startY;
+
+    if (!dragging) {
+      if (Math.hypot(dx, dy) < 8) return;
+      if (dy > 0 && dy > Math.abs(dx) * 1.1 && (startedInHeader || els.inspectorBody.scrollTop <= 0)) {
+        dragging = true;
+        els.inspector.classList.add('is-dragging');
+        els.inspectorBackdrop.classList.add('is-dragging');
+      } else {
+        eligible = false;
+        return;
+      }
+    }
+
+    if (preventDefaultFn) preventDefaultFn();
+
+    const now = performance.now();
+    const dt = Math.max(now - lastTime, 1);
+    velocityY = (clientY - lastY) / dt;
+    lastY = clientY;
+    lastTime = now;
+
+    offsetY = Math.max(0, dy);
+    const sheetHeight = Math.max(els.inspector.offsetHeight, 300);
+    els.inspector.style.transform = `translateY(${offsetY}px)`;
+    els.inspectorBackdrop.style.opacity = String(Math.max(0, 1 - offsetY / sheetHeight));
+  };
+
+  const finishTracking = () => {
+    if (!dragging) {
+      eligible = false;
+      activePointerId = null;
+      return;
+    }
+
+    const sheetHeight = Math.max(els.inspector.offsetHeight, 300);
+    const shouldDismiss =
+      offsetY >= Math.min(130, sheetHeight * 0.25) || (velocityY >= 0.45 && offsetY >= 36);
+
+    dragging = false;
+    eligible = false;
+    activePointerId = null;
+
+    els.inspector.classList.remove('is-dragging');
+    els.inspectorBackdrop.classList.remove('is-dragging');
+    void els.inspector.offsetHeight;
+
+    if (shouldDismiss) {
+      els.inspector.style.transform = '';
+      els.inspectorBackdrop.style.opacity = '';
+      closeInspector();
+    } else {
+      els.inspector.style.transform = '';
+      els.inspectorBackdrop.style.opacity = '';
+    }
+  };
+
+  // Touch swipe anywhere on the sheet (handle, topbar, or body when scrolled to top)
+  els.inspector.addEventListener(
+    'touchstart',
+    (e) => {
+      if (!isMobileSheetActive() || e.touches.length !== 1) {
+        eligible = false;
+        return;
+      }
+      const touch = e.touches[0];
+      beginTracking(touch.clientX, touch.clientY, e.target);
+    },
+    { passive: true }
+  );
+
+  els.inspector.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!eligible || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      applyDragMove(touch.clientX, touch.clientY, () => e.preventDefault());
+    },
+    { passive: false }
+  );
+
+  els.inspector.addEventListener('touchend', finishTracking, { passive: true });
+  els.inspector.addEventListener('touchcancel', finishTracking, { passive: true });
+
+  // Mouse pointer drag on the grab handle and non-button areas of the topbar
+  const onPointerDown = (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !isMobileSheetActive()) return;
+    if (e.target.closest('button')) return;
+    activePointerId = e.pointerId;
+    beginTracking(e.clientX, e.clientY, e.target);
+    if (typeof e.currentTarget.setPointerCapture === 'function') {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors
+      }
+    }
+  };
+
+  const onPointerMove = (e) => {
+    if (e.pointerType !== 'mouse' || activePointerId !== e.pointerId) return;
+    applyDragMove(e.clientX, e.clientY, () => e.preventDefault());
+  };
+
+  const onPointerEnd = (e) => {
+    if (e.pointerType !== 'mouse' || activePointerId !== e.pointerId) return;
+    finishTracking();
+  };
+
+  [els.inspectorHandle, els.inspectorTopbar].forEach((el) => {
+    if (!el) return;
+    el.addEventListener('pointerdown', onPointerDown);
+    el.addEventListener('pointermove', onPointerMove);
+    el.addEventListener('pointerup', onPointerEnd);
+    el.addEventListener('pointercancel', onPointerEnd);
+  });
+
+  // Ensure no inline mobile drag transforms linger if resized to desktop
+  window.addEventListener('resize', () => {
+    if (window.innerWidth >= 960) {
+      resetInspectorDragStyles();
+    }
+  });
+}
+
 function bindEvents() {
   // Keep --header-h accurate for desktop sticky inspector
   const updateHeaderHeight = () => {
@@ -1359,6 +1524,7 @@ function bindEvents() {
   els.inspectorBackdrop.addEventListener('click', closeInspector);
   els.btnPrevKanji.addEventListener('click', () => stepKanji(-1));
   els.btnNextKanji.addEventListener('click', () => stepKanji(1));
+  bindInspectorSwipe();
 
   els.stageFrame.addEventListener('click', () => {
     if (!animator.total && state.selectedChar) {

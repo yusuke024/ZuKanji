@@ -834,6 +834,15 @@ button {
   display: none;
 }
 
+.inspector-handle {
+  display: none;
+}
+
+.inspector.is-dragging,
+.inspector-backdrop.is-dragging {
+  transition: none !important;
+}
+
 .inspector {
   width: 0;
   opacity: 0;
@@ -1847,6 +1856,32 @@ button {
     z-index: 40;
     background: rgba(28, 25, 23, 0.42);
     backdrop-filter: blur(3px);
+    transition: opacity 0.24s ease;
+  }
+
+  .inspector-handle {
+    display: flex;
+    justify-content: center;
+    padding: 10px 0 4px;
+    touch-action: none;
+    cursor: grab;
+    flex-shrink: 0;
+  }
+
+  .inspector-handle:active {
+    cursor: grabbing;
+  }
+
+  .inspector-handle span {
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+  }
+
+  .inspector-topbar {
+    touch-action: none;
+    padding: 6px 16px 12px;
   }
 
   .inspector {
