@@ -241,6 +241,7 @@ function setStageMode(mode) {
 
   els.animateControls.hidden = isPractice;
   els.practiceControls.hidden = !isPractice;
+  els.strokeStrip.hidden = isPractice;
   els.stageFrame.classList.toggle('is-practice', isPractice);
 
   if (isPractice) {
@@ -759,6 +760,7 @@ async function selectKanji(char, { updateHash = true } = {}) {
     if (strokeData && strokeData.p) {
       animator.load(strokeData.p, strokeData.t);
       renderStrokeStrip(strokeData.p, strokeData.t);
+      els.strokeStrip.hidden = state.stageMode === 'practice';
       renderVgComponents(strokeData.c || [], item);
       renderExamples(strokeData.w || [], strokeData.ex || [], char);
       practice.load(strokeData.p);
