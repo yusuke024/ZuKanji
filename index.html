@@ -193,8 +193,13 @@
       </div>
 
       <div class="inspector-body" id="inspector-body">
-        <!-- Stroke Animation Stage -->
-        <section class="stage-section" aria-label="Stroke order animation">
+        <!-- Stroke Animation & Writing Practice Stage -->
+        <section class="stage-section" aria-label="Stroke order animation and writing practice">
+          <div class="stage-mode-tabs" id="stage-mode-tabs" role="tablist" aria-label="Stage mode">
+            <button type="button" id="btn-mode-animate" class="stage-mode-tab is-active" data-mode="animate" role="tab" aria-selected="true">Animate</button>
+            <button type="button" id="btn-mode-practice" class="stage-mode-tab" data-mode="practice" role="tab" aria-selected="false">Practice</button>
+          </div>
+
           <div class="stage-frame" id="stage-frame">
             <svg
               id="stroke-svg"
@@ -213,6 +218,8 @@
               <g id="svg-ghost-layer" class="svg-ghost-layer"></g>
               <g id="svg-highlight-layer" class="svg-highlight-layer"></g>
               <g id="svg-stroke-layer" class="svg-stroke-layer"></g>
+              <g id="svg-hint-layer" class="svg-hint-layer"></g>
+              <g id="svg-draw-layer" class="svg-draw-layer"></g>
               <g id="svg-tip-layer" class="svg-tip-layer">
                 <circle id="brush-tip" class="brush-tip" cx="0" cy="0" r="3.4" opacity="0"/>
               </g>
@@ -222,7 +229,7 @@
             <div class="stage-caption" id="stage-caption" aria-live="polite"></div>
           </div>
 
-          <div class="stage-controls" role="toolbar" aria-label="Animation playback controls">
+          <div class="stage-controls" id="animate-controls" role="toolbar" aria-label="Animation playback controls">
             <button type="button" id="btn-play" class="ctrl-btn ctrl-primary" title="Play or pause animation (Space)" aria-label="Play or pause stroke animation">
               <svg id="icon-play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
                 <path d="M4.2 3.1a.7.7 0 0 1 1.06-.6l7.8 4.9a.7.7 0 0 1 0 1.2l-7.8 4.9a.7.7 0 0 1-1.06-.6V3.1z"/>
@@ -251,6 +258,19 @@
             <div class="ctrl-group">
               <button type="button" id="btn-speed" class="ctrl-btn ctrl-text" title="Animation speed" aria-label="Change animation speed">1&times;</button>
               <button type="button" id="btn-numbers" class="ctrl-btn ctrl-text is-active" title="Toggle stroke numbers" aria-pressed="true" aria-label="Toggle stroke numbers">#</button>
+            </div>
+          </div>
+
+          <div class="stage-controls practice-controls" id="practice-controls" role="toolbar" aria-label="Writing practice controls" hidden>
+            <button type="button" id="btn-practice-hint" class="ctrl-btn ctrl-primary" title="Show next stroke hint" aria-label="Show hint for current stroke">Hint</button>
+
+            <div class="ctrl-group">
+              <span class="stroke-counter" id="practice-progress">0 / 0</span>
+            </div>
+
+            <div class="ctrl-group">
+              <button type="button" id="btn-practice-guide" class="ctrl-btn ctrl-text is-active" title="Toggle trace guide vs memory mode" aria-pressed="true">Trace</button>
+              <button type="button" id="btn-practice-reset" class="ctrl-btn ctrl-text" title="Clear and restart writing">Clear</button>
             </div>
           </div>
 

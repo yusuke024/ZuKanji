@@ -1,4 +1,5 @@
 import { StrokeAnimator } from './js/animator.js';
+import { KanjiPractice } from './js/practice.js';
 import { kanaToRomaji, katakanaToHiragana } from './js/romaji.js';
 
 /**
@@ -90,13 +91,26 @@ const els = {
   btnNextKanji: document.getElementById('btn-next-kanji'),
   btnCloseInspector: document.getElementById('btn-close-inspector'),
 
+  stageModeTabs: document.getElementById('stage-mode-tabs'),
+  btnModeAnimate: document.getElementById('btn-mode-animate'),
+  btnModePractice: document.getElementById('btn-mode-practice'),
   stageFrame: document.getElementById('stage-frame'),
+  strokeSvg: document.getElementById('stroke-svg'),
   ghostLayer: document.getElementById('svg-ghost-layer'),
   highlightLayer: document.getElementById('svg-highlight-layer'),
   strokeLayer: document.getElementById('svg-stroke-layer'),
+  hintLayer: document.getElementById('svg-hint-layer'),
+  drawLayer: document.getElementById('svg-draw-layer'),
   numberLayer: document.getElementById('svg-number-layer'),
   brushTip: document.getElementById('brush-tip'),
   stageCaption: document.getElementById('stage-caption'),
+
+  animateControls: document.getElementById('animate-controls'),
+  practiceControls: document.getElementById('practice-controls'),
+  btnPracticeHint: document.getElementById('btn-practice-hint'),
+  practiceProgress: document.getElementById('practice-progress'),
+  btnPracticeGuide: document.getElementById('btn-practice-guide'),
+  btnPracticeReset: document.getElementById('btn-practice-reset'),
 
   btnPlay: document.getElementById('btn-play'),
   btnPlayLabel: document.getElementById('btn-play-label'),
@@ -161,6 +175,7 @@ const state = {
   isLoadingNextChunk: false,
   isLoadingAll: false,
   selectedChar: null,
+  stageMode: 'animate', // 'animate' | 'practice'
   lockedComponentKey: null,
   currentStrokeData: null,
   strokePillEls: [],
@@ -182,6 +197,72 @@ const animator = new StrokeAnimator(
     onStateChange: syncAnimatorControls,
   }
 );
+
+// Initialize Writing Practice Checker
+const practice = new KanjiPractice(
+  {
+    stageFrame: els.stageFrame,
+    svgEl: els.strokeSvg,
+    ghostLayer: els.ghostLayer,
+    hintLayer: els.hintLayer,
+    drawLayer: els.drawLayer,
+    captionEl: els.stageCaption,
+  },
+  {
+    onStateChange: syncPracticeControls,
+  }
+);
+
+function syncPracticeControls(info) {
+  if (state.stageMode !== 'practice') return;
+  els.practiceProgress.textContent = `${info.currentIndex} / ${info.total}`;
+  els.btnPracticeHint.disabled = info.completed || info.total === 0;
+  const isTrace = info.guideMode === 'trace';
+  els.btnPracticeGuide.textContent = isTrace ? 'Trace' : 'Memory';
+  els.btnPracticeGuide.classList.toggle('is-active', isTrace);
+  els.btnPracticeGuide.setAttribute('aria-pressed', String(isTrace));
+
+  state.strokePillEls.forEach((pill, idx) => {
+    pill.classList.toggle('is-done', idx < info.currentIndex);
+    pill.classList.toggle('is-current', !info.completed && idx === info.currentIndex);
+    pill.classList.remove('is-highlighted');
+  });
+}
+
+function setStageMode(mode) {
+  const nextMode = mode === 'practice' ? 'practice' : 'animate';
+  state.stageMode = nextMode;
+  const isPractice = nextMode === 'practice';
+
+  els.btnModeAnimate.classList.toggle('is-active', !isPractice);
+  els.btnModeAnimate.setAttribute('aria-selected', String(!isPractice));
+  els.btnModePractice.classList.toggle('is-active', isPractice);
+  els.btnModePractice.setAttribute('aria-selected', String(isPractice));
+
+  els.animateControls.hidden = isPractice;
+  els.practiceControls.hidden = !isPractice;
+  els.stageFrame.classList.toggle('is-practice', isPractice);
+
+  if (isPractice) {
+    state.lockedComponentKey = null;
+    els.detailVgComponents.querySelectorAll('.comp-item.is-locked')
+      .forEach((el) => el.classList.remove('is-locked'));
+    animator.highlightStrokes([], '');
+    animator.clear();
+    els.numberLayer.classList.add('is-hidden');
+    if (state.currentStrokeData && state.currentStrokeData.p) {
+      practice.load(state.currentStrokeData.p);
+    }
+    practice.setEnabled(true);
+  } else {
+    practice.setEnabled(false);
+    els.stageCaption.classList.remove('is-ok', 'is-error');
+    els.numberLayer.classList.toggle('is-hidden', !animator.showNumbers);
+    if (animator.total > 0) {
+      animator.replay();
+    }
+  }
+}
 
 /**
  * Fast JSON fetcher with in-memory dedupe, Cache Storage persistence (for offline use),
@@ -264,12 +345,14 @@ function syncAnimatorControls(info) {
   els.btnNumbers.classList.toggle('is-active', info.showNumbers);
   els.btnNumbers.setAttribute('aria-pressed', String(info.showNumbers));
 
-  const hl = animator.highlightedSet;
-  state.strokePillEls.forEach((pill, idx) => {
-    pill.classList.toggle('is-current', idx === info.activeIndex);
-    pill.classList.toggle('is-done', idx < info.completedCount && idx !== info.activeIndex);
-    pill.classList.toggle('is-highlighted', hl.has(idx));
-  });
+  if (state.stageMode !== 'practice') {
+    const hl = animator.highlightedSet;
+    state.strokePillEls.forEach((pill, idx) => {
+      pill.classList.toggle('is-current', idx === info.activeIndex);
+      pill.classList.toggle('is-done', idx < info.completedCount && idx !== info.activeIndex);
+      pill.classList.toggle('is-highlighted', hl.has(idx));
+    });
+  }
 }
 
 function formatGradeLabel(g) {
@@ -678,9 +761,18 @@ async function selectKanji(char, { updateHash = true } = {}) {
       renderStrokeStrip(strokeData.p, strokeData.t);
       renderVgComponents(strokeData.c || [], item);
       renderExamples(strokeData.w || [], strokeData.ex || [], char);
-      animator.replay();
+      practice.load(strokeData.p);
+      if (state.stageMode === 'practice') {
+        animator.clear();
+        els.numberLayer.classList.add('is-hidden');
+        practice.setEnabled(true);
+      } else {
+        els.stageCaption.classList.remove('is-ok', 'is-error');
+        animator.replay();
+      }
     } else {
       animator.load([], []);
+      practice.load([]);
       els.strokeStrip.innerHTML = '';
       renderVgComponents([], item);
       renderExamples([], [], char);
@@ -758,6 +850,7 @@ function resetInspectorDragStyles() {
 
 function closeInspector() {
   animator.stop();
+  practice.setEnabled(false);
   state.selectedChar = null;
   state.lockedComponentKey = null;
   els.stageFrame.classList.remove('is-loading');
@@ -877,7 +970,13 @@ function renderStrokeStrip(paths, types) {
     const typeChar = (types[idx] || '').slice(0, 1);
     btn.innerHTML = `<span>${idx + 1}</span>${typeChar ? `<span class="stroke-type-char" lang="ja">${typeChar}</span>` : ''}`;
     btn.title = `Animate from stroke ${idx + 1}`;
-    btn.addEventListener('click', () => animator.jumpToStroke(idx));
+    btn.addEventListener('click', () => {
+      if (state.stageMode === 'practice') {
+        practice.showHint();
+      } else {
+        animator.jumpToStroke(idx);
+      }
+    });
     frag.appendChild(btn);
     state.strokePillEls.push(btn);
   });
@@ -1304,6 +1403,11 @@ function bindInspectorSwipe() {
   let activePointerId = null;
 
   const beginTracking = (clientX, clientY, target) => {
+    if (state.stageMode === 'practice' && target && target.closest('#stage-frame')) {
+      eligible = false;
+      dragging = false;
+      return;
+    }
     startedInHeader = Boolean(target && target.closest('#inspector-handle, .inspector-topbar'));
     eligible = startedInHeader || els.inspectorBody.scrollTop <= 0;
     dragging = false;
@@ -1589,12 +1693,23 @@ function bindEvents() {
   els.btnNextKanji.addEventListener('click', () => stepKanji(1));
   bindInspectorSwipe();
 
+  els.stageModeTabs.addEventListener('click', (e) => {
+    const tab = e.target.closest('.stage-mode-tab');
+    if (!tab || tab.dataset.mode === state.stageMode) return;
+    setStageMode(tab.dataset.mode);
+  });
+
+  els.btnPracticeHint.addEventListener('click', () => practice.showHint());
+  els.btnPracticeGuide.addEventListener('click', () => practice.toggleGuideMode());
+  els.btnPracticeReset.addEventListener('click', () => practice.reset());
+
   els.stageFrame.addEventListener('click', () => {
     if (!animator.total && state.selectedChar) {
       // Retry fetching strokes if previously failed
       selectKanji(state.selectedChar, { updateHash: false });
       return;
     }
+    if (state.stageMode === 'practice') return;
     if (state.lockedComponentKey) {
       state.lockedComponentKey = null;
       els.detailVgComponents.querySelectorAll('.comp-item.is-locked')
@@ -1679,7 +1794,11 @@ function bindEvents() {
 
     if (e.key === ' ') {
       e.preventDefault();
-      animator.togglePlay();
+      if (state.stageMode === 'practice') {
+        practice.showHint();
+      } else {
+        animator.togglePlay();
+      }
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
       stepKanji(-1);

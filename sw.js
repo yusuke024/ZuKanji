@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'zukanji-shell-v8';
+const SHELL_CACHE = 'zukanji-shell-v9';
 const DATA_CACHE = 'zukanji-data-v6';
 
 // Precache only the tiny core shell + Grade 1 (~20 KB compressed total).
@@ -9,6 +9,7 @@ const APP_SHELL = [
   './styles.css',
   './app.js',
   './js/animator.js',
+  './js/practice.js',
   './js/romaji.js',
   './manifest.webmanifest',
   './icons/icon.svg',

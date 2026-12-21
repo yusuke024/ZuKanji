@@ -266,6 +266,14 @@ export class StrokeAnimator {
     this._emitState();
   }
 
+  clear() {
+    this.stop();
+    this.completedCount = 0;
+    this._syncStrokeOffsets();
+    this._updateClasses();
+    this._emitState();
+  }
+
   setSpeed(newSpeed) {
     this.speed = newSpeed;
     this._emitState();

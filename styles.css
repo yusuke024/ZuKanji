@@ -954,7 +954,39 @@ button {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
+}
+
+.stage-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-control);
+  border: 1px solid var(--border-hairline);
+}
+
+.stage-mode-tab {
+  height: 28px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.stage-mode-tab:hover:not(.is-active) {
+  color: var(--ink-primary);
+}
+
+.stage-mode-tab.is-active {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08);
 }
 
 .stage-frame {
@@ -975,6 +1007,11 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
+.stage-frame.is-practice {
+  touch-action: none;
+  cursor: crosshair;
+}
+
 .stroke-svg {
   width: 214px;
   height: 214px;
@@ -990,6 +1027,14 @@ button {
 .masume-guides .masume-diag {
   stroke: rgba(28, 25, 23, 0.055);
   stroke-dasharray: 2 3.5;
+}
+
+.svg-ghost-layer {
+  transition: opacity 0.2s ease;
+}
+
+.svg-ghost-layer.is-memory {
+  opacity: 0;
 }
 
 .svg-ghost-layer path {
@@ -1025,6 +1070,62 @@ button {
 
 .svg-stroke-layer path.is-highlighted {
   stroke: var(--ai);
+}
+
+/* Writing Practice Layers */
+@keyframes missFade {
+  0% { opacity: 0.95; }
+  100% { opacity: 0; }
+}
+
+@keyframes hintPulse {
+  0%, 100% { transform: scale(1); opacity: 0.95; }
+  50% { transform: scale(1.28); opacity: 0.65; }
+}
+
+.practice-done-stroke {
+  fill: none;
+  stroke: var(--ink-primary);
+  stroke-width: 4.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.practice-live-stroke {
+  fill: none;
+  stroke: var(--ai);
+  stroke-width: 4.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.92;
+}
+
+.practice-miss-stroke {
+  fill: none;
+  stroke: var(--shu);
+  stroke-width: 4.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation: missFade 0.45s ease-out forwards;
+}
+
+.hint-stroke {
+  fill: none;
+  stroke: var(--shu);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.72;
+  transition: stroke-dashoffset 0.55s var(--ease-out);
+}
+
+.hint-start-dot {
+  fill: var(--shu);
+  stroke: #FFFDF8;
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: hintPulse 1.1s ease-in-out infinite;
 }
 
 .brush-tip {
@@ -1074,6 +1175,14 @@ button {
   color: var(--ai);
   min-height: 15px;
   pointer-events: none;
+}
+
+.stage-caption.is-ok {
+  color: var(--matcha);
+}
+
+.stage-caption.is-error {
+  color: var(--shu);
 }
 
 /* Playback Controls */
