@@ -306,11 +306,18 @@ export class KanjiPractice {
     this._onPointerDown = this._handlePointerDown.bind(this);
     this._onPointerMove = this._handlePointerMove.bind(this);
     this._onPointerUp = this._handlePointerUp.bind(this);
+    this._onTouchBlock = this._handleTouchBlock.bind(this);
+    this._onSelectStart = this._handleSelectStart.bind(this);
+    this._onContextMenu = this._handleContextMenu.bind(this);
 
     this.stageFrame.addEventListener('pointerdown', this._onPointerDown);
     this.stageFrame.addEventListener('pointermove', this._onPointerMove);
     this.stageFrame.addEventListener('pointerup', this._onPointerUp);
     this.stageFrame.addEventListener('pointercancel', this._onPointerUp);
+    this.stageFrame.addEventListener('touchstart', this._onTouchBlock, { passive: false });
+    this.stageFrame.addEventListener('touchmove', this._onTouchBlock, { passive: false });
+    this.stageFrame.addEventListener('contextmenu', this._onContextMenu);
+    document.addEventListener('selectstart', this._onSelectStart);
   }
 
   get total() {
@@ -354,10 +361,13 @@ export class KanjiPractice {
 
   setEnabled(enabled) {
     this.enabled = Boolean(enabled);
+    document.body.classList.toggle('is-practice-mode', this.enabled);
     if (this.enabled) {
+      this._clearSelection();
       this._applyGuideMode();
       this.reset({ emit: true });
     } else {
+      document.documentElement.classList.remove('is-drawing');
       this._cancelActiveStroke();
       this._clearTimers();
       this.hintLayer.innerHTML = '';
@@ -450,12 +460,41 @@ export class KanjiPractice {
     };
   }
 
+  _clearSelection() {
+    const sel = window.getSelection && window.getSelection();
+    if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+      sel.removeAllRanges();
+    }
+  }
+
+  _handleTouchBlock(e) {
+    if (!this.enabled) return;
+    e.preventDefault();
+    this._clearSelection();
+  }
+
+  _handleContextMenu(e) {
+    if (!this.enabled) return;
+    e.preventDefault();
+  }
+
+  _handleSelectStart(e) {
+    if (!this.enabled) return;
+    const el = e.target && e.target.nodeType === 1 ? e.target : e.target?.parentElement;
+    if (el && el.closest('input, textarea, [contenteditable="true"]')) return;
+    e.preventDefault();
+  }
+
   _handlePointerDown(e) {
-    if (!this.enabled || this.currentIndex >= this.total) return;
+    if (!this.enabled) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
     e.preventDefault();
+    this._clearSelection();
+    if (this.currentIndex >= this.total) return;
+
     this.activePointerId = e.pointerId;
+    document.documentElement.classList.add('is-drawing');
     if (typeof this.stageFrame.setPointerCapture === 'function') {
       try {
         this.stageFrame.setPointerCapture(e.pointerId);
@@ -487,6 +526,7 @@ export class KanjiPractice {
   _handlePointerUp(e) {
     if (!this.enabled || this.activePointerId !== e.pointerId) return;
     e.preventDefault();
+    document.documentElement.classList.remove('is-drawing');
 
     const rawPts = this.rawPoints;
     const liveEl = this.livePathEl;
@@ -563,6 +603,7 @@ export class KanjiPractice {
   _cancelActiveStroke() {
     this.activePointerId = null;
     this.rawPoints = [];
+    document.documentElement.classList.remove('is-drawing');
     if (this.livePathEl) {
       this.livePathEl.remove();
       this.livePathEl = null;

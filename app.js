@@ -243,6 +243,7 @@ function setStageMode(mode) {
   els.practiceControls.hidden = !isPractice;
   els.strokeStrip.hidden = isPractice;
   els.stageFrame.classList.toggle('is-practice', isPractice);
+  document.body.classList.toggle('is-practice-mode', isPractice && Boolean(state.selectedChar));
 
   if (isPractice) {
     state.lockedComponentKey = null;
@@ -739,6 +740,7 @@ async function selectKanji(char, { updateHash = true } = {}) {
   }
 
   renderKanjiDetails(item);
+  document.body.classList.toggle('is-practice-mode', state.stageMode === 'practice');
   updateNavButtons();
 
   // Show loading shimmer only if shard isn't already in memory
@@ -853,6 +855,7 @@ function resetInspectorDragStyles() {
 function closeInspector() {
   animator.stop();
   practice.setEnabled(false);
+  document.body.classList.remove('is-practice-mode');
   state.selectedChar = null;
   state.lockedComponentKey = null;
   els.stageFrame.classList.remove('is-loading');

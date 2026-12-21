@@ -89,11 +89,31 @@ button {
   -webkit-touch-callout: none;
 }
 
+.inspector-topbar,
+.inspector-handle,
+.stage-section,
 .stage-mode-tabs,
 .stage-controls {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+body.is-practice-mode,
+body.is-practice-mode *,
+html.is-drawing,
+html.is-drawing * {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+body.is-practice-mode input,
+body.is-practice-mode textarea,
+html.is-drawing input,
+html.is-drawing textarea {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 [hidden] {
@@ -1019,8 +1039,12 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
-.stage-frame.is-practice {
+.stage-frame.is-practice,
+.stage-frame.is-practice * {
   touch-action: none;
+}
+
+.stage-frame.is-practice {
   cursor: crosshair;
 }
 
