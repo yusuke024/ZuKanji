@@ -272,15 +272,19 @@
           </div>
 
           <div class="stage-controls practice-controls" id="practice-controls" role="toolbar" aria-label="Writing practice controls" hidden>
-            <button type="button" id="btn-practice-hint" class="ctrl-btn ctrl-primary" title="Show next stroke hint" aria-label="Show hint for current stroke">Hint</button>
+            <div class="practice-actions">
+              <button type="button" id="btn-practice-hint" class="ctrl-btn ctrl-primary" title="Show next stroke hint" aria-label="Show hint for current stroke">Hint</button>
 
-            <div class="ctrl-group">
-              <span class="stroke-counter" id="practice-progress">0 / 0</span>
+              <div class="ctrl-group practice-progress-wrap">
+                <span class="stroke-counter" id="practice-progress">0 / 0</span>
+              </div>
+
+              <button type="button" id="btn-practice-reset" class="ctrl-btn ctrl-standalone" title="Clear and restart writing" aria-label="Clear drawing and restart">Clear</button>
             </div>
 
-            <div class="ctrl-group">
-              <button type="button" id="btn-practice-guide" class="ctrl-btn ctrl-text is-active" title="Toggle trace guide vs memory mode" aria-pressed="true">Trace</button>
-              <button type="button" id="btn-practice-reset" class="ctrl-btn ctrl-text" title="Clear and restart writing">Clear</button>
+            <div class="guide-slider" id="practice-guide-tabs" data-guide="trace" role="tablist" aria-label="Practice guide mode">
+              <button type="button" id="btn-guide-trace" class="guide-slider-tab is-active" data-guide="trace" role="tab" aria-selected="true">Trace</button>
+              <button type="button" id="btn-guide-memory" class="guide-slider-tab" data-guide="memory" role="tab" aria-selected="false">Memory</button>
             </div>
           </div>
 

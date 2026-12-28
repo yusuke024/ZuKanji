@@ -112,7 +112,9 @@ const els = {
   practiceControls: document.getElementById('practice-controls'),
   btnPracticeHint: document.getElementById('btn-practice-hint'),
   practiceProgress: document.getElementById('practice-progress'),
-  btnPracticeGuide: document.getElementById('btn-practice-guide'),
+  practiceGuideTabs: document.getElementById('practice-guide-tabs'),
+  btnGuideTrace: document.getElementById('btn-guide-trace'),
+  btnGuideMemory: document.getElementById('btn-guide-memory'),
   btnPracticeReset: document.getElementById('btn-practice-reset'),
 
   btnPlay: document.getElementById('btn-play'),
@@ -222,9 +224,11 @@ function syncPracticeControls(info) {
   els.practiceProgress.textContent = `${info.currentIndex} / ${info.total}`;
   els.btnPracticeHint.disabled = info.completed || info.total === 0;
   const isTrace = info.guideMode === 'trace';
-  els.btnPracticeGuide.textContent = isTrace ? 'Trace' : 'Memory';
-  els.btnPracticeGuide.classList.toggle('is-active', isTrace);
-  els.btnPracticeGuide.setAttribute('aria-pressed', String(isTrace));
+  els.practiceGuideTabs.dataset.guide = isTrace ? 'trace' : 'memory';
+  els.btnGuideTrace.classList.toggle('is-active', isTrace);
+  els.btnGuideTrace.setAttribute('aria-selected', String(isTrace));
+  els.btnGuideMemory.classList.toggle('is-active', !isTrace);
+  els.btnGuideMemory.setAttribute('aria-selected', String(!isTrace));
 
   state.strokePillEls.forEach((pill, idx) => {
     pill.classList.toggle('is-done', idx < info.currentIndex);
@@ -1744,7 +1748,11 @@ function bindEvents() {
   }
 
   els.btnPracticeHint.addEventListener('click', () => practice.showHint());
-  els.btnPracticeGuide.addEventListener('click', () => practice.toggleGuideMode());
+  els.practiceGuideTabs.addEventListener('click', (e) => {
+    const tab = e.target.closest('.guide-slider-tab');
+    if (!tab) return;
+    practice.setGuideMode(tab.dataset.guide);
+  });
   els.btnPracticeReset.addEventListener('click', () => practice.reset());
 
   els.stageFrame.addEventListener('click', () => {
