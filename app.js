@@ -1298,12 +1298,20 @@ function updateComponentPickerStates() {
   }
 }
 
+function updateHeaderHeight() {
+  if (!els.header) return;
+  const h = Math.floor(els.header.getBoundingClientRect().height);
+  document.documentElement.style.setProperty('--header-h', `${h}px`);
+}
+
 async function openComponentPicker() {
   state.pickerOpen = true;
+  updateHeaderHeight();
   els.componentPicker.hidden = false;
   els.btnComponentPicker.setAttribute('aria-expanded', 'true');
   renderActiveComponentChips();
   renderComponentPicker();
+  updateHeaderHeight();
 
   if (state.loadedChunkIds.size < state.chunksManifest.length) {
     els.pickerStatus.textContent = 'Loading full kanji index…';
@@ -1321,6 +1329,7 @@ function closeComponentPicker() {
   els.componentPicker.hidden = true;
   els.btnComponentPicker.setAttribute('aria-expanded', 'false');
   renderActiveComponentChips();
+  updateHeaderHeight();
 }
 
 function toggleComponentPicker() {
@@ -1656,15 +1665,12 @@ function bindZoomPrevention() {
 function bindEvents() {
   bindZoomPrevention();
 
-  // Keep --header-h accurate for desktop sticky inspector
-  const updateHeaderHeight = () => {
-    const h = Math.ceil(els.header.getBoundingClientRect().height);
-    document.documentElement.style.setProperty('--header-h', `${h}px`);
-  };
+  // Keep --header-h accurate for desktop sticky inspector & fixed Parts picker
   updateHeaderHeight();
   if (typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(updateHeaderHeight).observe(els.header);
   }
+  window.addEventListener('resize', updateHeaderHeight, { passive: true });
 
   // Progressive rendering + automatic lazy grade chunk loading on scroll
   const observer = new IntersectionObserver(
