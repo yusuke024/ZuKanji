@@ -86,6 +86,7 @@ const els = {
   inspectorHandle: document.getElementById('inspector-handle'),
   inspectorTopbar: document.querySelector('.inspector-topbar'),
   inspectorBody: document.getElementById('inspector-body'),
+  topbarKanji: document.getElementById('topbar-kanji'),
   inspectorBadges: document.getElementById('inspector-badges'),
   btnPrevKanji: document.getElementById('btn-prev-kanji'),
   btnNextKanji: document.getElementById('btn-next-kanji'),
@@ -139,8 +140,10 @@ const els = {
   kradBlock: document.getElementById('krad-block'),
   detailKrad: document.getElementById('detail-krad'),
   sectionWords: document.getElementById('section-words'),
+  wordsCount: document.getElementById('words-count'),
   detailWords: document.getElementById('detail-words'),
   sectionSentences: document.getElementById('section-sentences'),
+  sentencesCount: document.getElementById('sentences-count'),
   detailSentences: document.getElementById('detail-sentences'),
 
   btnInstall: document.getElementById('btn-install'),
@@ -229,6 +232,9 @@ function syncPracticeControls(info) {
   els.btnGuideTrace.setAttribute('aria-selected', String(isTrace));
   els.btnGuideMemory.classList.toggle('is-active', !isTrace);
   els.btnGuideMemory.setAttribute('aria-selected', String(!isTrace));
+  if (els.topbarKanji) {
+    els.topbarKanji.hidden = !isTrace;
+  }
 
   state.strokePillEls.forEach((pill, idx) => {
     pill.classList.toggle('is-done', idx < info.currentIndex);
@@ -268,6 +274,7 @@ function setStageMode(mode) {
   state.stageMode = nextMode;
   const isPractice = nextMode === 'practice';
 
+  els.stageModeTabs.dataset.mode = nextMode;
   els.btnModeAnimate.classList.toggle('is-active', !isPractice);
   els.btnModeAnimate.setAttribute('aria-selected', String(!isPractice));
   els.btnModePractice.classList.toggle('is-active', isPractice);
@@ -279,6 +286,9 @@ function setStageMode(mode) {
   els.stageFrame.classList.toggle('is-practice', isPractice);
   els.inspector.classList.toggle('is-practice-stage', state.stageFullscreen && isPractice);
   document.body.classList.toggle('is-practice-mode', isPractice && Boolean(state.selectedChar));
+  if (els.topbarKanji) {
+    els.topbarKanji.hidden = isPractice && practice.guideMode === 'memory';
+  }
 
   if (isPractice) {
     state.lockedComponentKey = null;
@@ -367,12 +377,12 @@ function syncAnimatorControls(info) {
   els.btnNextStroke.disabled = info.completedCount >= info.total;
 
   if (info.isPlaying) {
-    els.iconPlay.hidden = true;
-    els.iconPause.hidden = false;
+    els.iconPlay.toggleAttribute('hidden', true);
+    els.iconPause.toggleAttribute('hidden', false);
     els.btnPlayLabel.textContent = 'Pause';
   } else {
-    els.iconPlay.hidden = false;
-    els.iconPause.hidden = true;
+    els.iconPlay.toggleAttribute('hidden', false);
+    els.iconPause.toggleAttribute('hidden', true);
     els.btnPlayLabel.textContent = info.completedCount >= info.total || info.completedCount === 0
       ? 'Replay'
       : 'Resume';
@@ -852,6 +862,9 @@ function renderWordRuby(word, reading, furigana, targetKanji) {
 function renderExamples(words, sentences, targetChar) {
   if (Array.isArray(words) && words.length > 0) {
     els.sectionWords.hidden = false;
+    if (els.wordsCount) {
+      els.wordsCount.textContent = words.length === 1 ? '1 word' : `${words.length} words`;
+    }
     els.detailWords.innerHTML = words
       .map(([word, reading, gloss, furigana]) => {
         const rubyHtml = renderWordRuby(word, reading, furigana, targetChar);
@@ -863,11 +876,15 @@ function renderExamples(words, sentences, targetChar) {
       .join('');
   } else {
     els.sectionWords.hidden = true;
+    if (els.wordsCount) els.wordsCount.textContent = '';
     els.detailWords.innerHTML = '';
   }
 
   if (Array.isArray(sentences) && sentences.length > 0) {
     els.sectionSentences.hidden = false;
+    if (els.sentencesCount) {
+      els.sentencesCount.textContent = sentences.length === 1 ? '1 example' : `${sentences.length} examples`;
+    }
     els.detailSentences.innerHTML = sentences
       .map(([jp, en]) => `<div class="sentence-item">
         <p class="sentence-jp" lang="ja">${highlightTargetKanji(jp, targetChar)}</p>
@@ -876,6 +893,7 @@ function renderExamples(words, sentences, targetChar) {
       .join('');
   } else {
     els.sectionSentences.hidden = true;
+    if (els.sentencesCount) els.sentencesCount.textContent = '';
     els.detailSentences.innerHTML = '';
   }
 }
@@ -913,12 +931,28 @@ function closeInspector() {
 }
 
 function renderKanjiDetails(item) {
-  const badges = [];
-  if (item.g) badges.push(`<span class="meta-badge meta-badge-accent">${formatGradeLabel(item.g)}</span>`);
-  badges.push(`<span class="meta-badge">${item.s} ${item.s === 1 ? 'stroke' : 'strokes'}</span>`);
-  if (item.j) badges.push(`<span class="meta-badge" title="Legacy 4-level JLPT from KANJIDIC2">JLPT ${item.j}</span>`);
-  if (item.f) badges.push(`<span class="meta-badge" title="Newspaper frequency rank">#${item.f}</span>`);
-  els.inspectorBadges.innerHTML = badges.join('');
+  if (els.topbarKanji) {
+    els.topbarKanji.textContent = item.k;
+    els.topbarKanji.hidden = state.stageMode === 'practice' && practice.guideMode === 'memory';
+  }
+
+  const parts = [];
+  if (item.g) {
+    parts.push(`<span class="meta-badge meta-badge-accent">${formatGradeLabel(item.g)}</span>`);
+  }
+
+  const inlineFacts = [];
+  inlineFacts.push(
+    `<span class="meta-fact">${item.s} <span class="meta-unit-full">${item.s === 1 ? 'stroke' : 'strokes'}</span><span class="meta-unit-short" aria-hidden="true">str</span></span>`
+  );
+  if (item.j) {
+    inlineFacts.push(`<span class="meta-fact" title="Legacy 4-level JLPT from KANJIDIC2">JLPT ${item.j}</span>`);
+  }
+  if (item.f) {
+    inlineFacts.push(`<span class="meta-fact" title="Newspaper frequency rank">#${item.f}</span>`);
+  }
+  parts.push(`<span class="meta-line">${inlineFacts.join('<span class="meta-dot" aria-hidden="true">&middot;</span>')}</span>`);
+  els.inspectorBadges.innerHTML = parts.join('');
 
   els.detailMeanings.textContent = item.m.length ? item.m.join(', ') : 'No English meanings listed';
 
@@ -954,8 +988,8 @@ function renderKanjiDetails(item) {
     els.detailRadical.innerHTML = `
       <span class="radical-glyph" lang="ja">${radGlyph}</span>
       <div class="radical-info">
-        <div class="radical-title">Classical Radical #${item.r} &middot; ${escapeHtml(radName)}</div>
-        <div class="radical-sub">Kangxi部首 (KANJIDIC2)</div>
+        <div class="radical-title">Radical #${item.r} &middot; ${escapeHtml(radName)}</div>
+        <div class="radical-sub">Classical Kangxi radical</div>
       </div>
       <button type="button" class="comp-action-btn" data-filter-comp="${radGlyph}">Filter</button>
     `;
@@ -1065,18 +1099,18 @@ function renderVgComponents(components, item) {
         <span class="comp-glyph" lang="ja">${escapeHtml(comp.el)}</span>
         <span class="comp-text">
           <span class="comp-line1">
-            ${meaningText ? `<span class="comp-meaning">${escapeHtml(meaningText)}</span>` : `<span class="comp-meaning">Component ${escapeHtml(comp.el)}</span>`}
+            ${meaningText ? `<span class="comp-meaning">${escapeHtml(meaningText)}</span>` : `<span class="comp-meaning">Part ${escapeHtml(comp.el)}</span>`}
             ${comp.orig ? `<span class="comp-orig" lang="ja">(from ${escapeHtml(comp.orig)})</span>` : ''}
           </span>
           <span class="comp-line2">
             ${badges.join('')}
-            <span>${strokeRange}</span>
+            <span class="comp-strokes">${strokeRange}</span>
           </span>
         </span>
       </button>
       <div class="comp-actions">
         <button type="button" class="comp-action-btn" data-filter-comp="${escapeHtml(comp.el)}" title="Filter grid by ${escapeHtml(comp.el)}">Filter</button>
-        ${openTarget && openTarget !== item.k ? `<button type="button" class="comp-action-btn" data-open-kanji="${escapeHtml(openTarget)}" title="Inspect ${escapeHtml(openTarget)}">Open</button>` : ''}
+        ${openTarget && openTarget !== item.k ? `<button type="button" class="comp-action-btn comp-action-open" data-open-kanji="${escapeHtml(openTarget)}" title="Inspect ${escapeHtml(openTarget)}">Open</button>` : ''}
       </div>
     `;
 

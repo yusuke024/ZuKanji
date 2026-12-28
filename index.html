@@ -92,7 +92,13 @@
           aria-expanded="false"
           aria-controls="component-picker"
         >
-          <span>Components</span>
+          <svg class="pill-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1.1" stroke="currentColor" stroke-width="1.4"/>
+            <rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1.1" stroke="currentColor" stroke-width="1.4"/>
+            <rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1.1" stroke="currentColor" stroke-width="1.4"/>
+            <rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1.1" stroke="currentColor" stroke-width="1.4"/>
+          </svg>
+          <span>Parts</span>
           <span id="component-picker-badge" class="picker-count-badge" hidden>0</span>
         </button>
 
@@ -100,11 +106,17 @@
 
         <label class="sort-wrap" for="sort-select">
           <span class="sr-only">Sort kanji</span>
+          <svg class="sort-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
           <select id="sort-select" class="sort-select">
-            <option value="grade">Sort: Grade</option>
-            <option value="strokes">Sort: Strokes</option>
-            <option value="freq">Sort: Frequency</option>
+            <option value="grade">Grade</option>
+            <option value="strokes">Strokes</option>
+            <option value="freq">Frequency</option>
           </select>
+          <svg class="sort-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4.5 6.2L8 9.8l3.5-3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
         </label>
 
         <span class="result-count" id="result-count" aria-live="polite">Loading…</span>
@@ -183,7 +195,10 @@
           </button>
         </div>
 
-        <div class="inspector-badges" id="inspector-badges"></div>
+        <div class="inspector-identity">
+          <span class="topbar-kanji" id="topbar-kanji" lang="ja" aria-hidden="true"></span>
+          <div class="inspector-badges" id="inspector-badges"></div>
+        </div>
 
         <button type="button" id="btn-close-inspector" class="nav-btn close-btn" title="Close (Esc)" aria-label="Close kanji details">
           <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -196,7 +211,7 @@
         <!-- Stroke Animation & Writing Practice Stage -->
         <section class="stage-section" id="stage-section" aria-label="Stroke order animation and writing practice">
           <div class="stage-toolbar-top">
-            <div class="stage-mode-tabs" id="stage-mode-tabs" role="tablist" aria-label="Stage mode">
+            <div class="stage-mode-tabs" id="stage-mode-tabs" data-mode="animate" role="tablist" aria-label="Stage mode">
               <button type="button" id="btn-mode-animate" class="stage-mode-tab is-active" data-mode="animate" role="tab" aria-selected="true">Animate</button>
               <button type="button" id="btn-mode-practice" class="stage-mode-tab" data-mode="practice" role="tab" aria-selected="false">Practice</button>
             </div>
@@ -320,7 +335,7 @@
         <section class="detail-section" aria-labelledby="heading-components">
           <div class="section-header-row">
             <h2 class="section-label" id="heading-components">Components</h2>
-            <span class="section-hint" id="components-hint">Tap or hover to highlight strokes</span>
+            <span class="section-hint" id="components-hint">Tap to highlight strokes</span>
           </div>
 
           <div class="radical-card" id="detail-radical"></div>
@@ -328,7 +343,7 @@
           <div class="components-list" id="detail-vg-components"></div>
 
           <div class="krad-block" id="krad-block" hidden>
-            <h3 class="subsection-label">Visual Parts <span class="subsection-source">KRADFILE</span></h3>
+            <h3 class="subsection-label">Visual Parts</h3>
             <div class="krad-chips" id="detail-krad"></div>
           </div>
         </section>
@@ -337,7 +352,7 @@
         <section class="detail-section" id="section-words" aria-labelledby="heading-words" hidden>
           <div class="section-header-row">
             <h2 class="section-label" id="heading-words">Example Words</h2>
-            <span class="section-hint">JMdict</span>
+            <span class="section-hint" id="words-count"></span>
           </div>
           <div class="words-list" id="detail-words"></div>
         </section>
@@ -346,7 +361,7 @@
         <section class="detail-section" id="section-sentences" aria-labelledby="heading-sentences" hidden>
           <div class="section-header-row">
             <h2 class="section-label" id="heading-sentences">Usage Examples</h2>
-            <span class="section-hint">Tatoeba</span>
+            <span class="section-hint" id="sentences-count"></span>
           </div>
           <div class="sentences-list" id="detail-sentences"></div>
         </section>
@@ -366,7 +381,7 @@
     <div class="dialog-body">
       <p>
         ZuKanji is a fast, offline-ready kanji explorer covering all <strong>2,136 Jōyō kanji</strong>
-        with animated Japanese stroke order, interactive component breakdown, readings, meanings, example words, and usage sentences.
+        with animated Japanese stroke order, interactive writing practice, structural components, readings, meanings, example words, and usage sentences.
       </p>
 
       <h3>Offline Storage</h3>
@@ -381,9 +396,10 @@
       <h3>Keyboard Shortcuts</h3>
       <ul class="shortcut-list">
         <li><kbd>/</kbd> Focus search</li>
-        <li><kbd>Space</kbd> Play / pause or replay strokes</li>
+        <li><kbd>Space</kbd> Play / pause or hint</li>
         <li><kbd>&larr;</kbd> <kbd>&rarr;</kbd> Previous / next kanji</li>
-        <li><kbd>Esc</kbd> Close inspector</li>
+        <li><kbd>F</kbd> Toggle full screen</li>
+        <li><kbd>Esc</kbd> Exit full screen / close</li>
       </ul>
 
       <h3>Open Data Attribution</h3>

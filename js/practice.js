@@ -368,6 +368,7 @@ export class KanjiPractice {
       this.reset({ emit: true });
     } else {
       document.documentElement.classList.remove('is-drawing');
+      this.stageFrame.classList.remove('is-complete');
       this._cancelActiveStroke();
       this._clearTimers();
       this.hintLayer.innerHTML = '';
@@ -396,6 +397,7 @@ export class KanjiPractice {
   reset({ emit = true } = {}) {
     this._cancelActiveStroke();
     this._clearTimers();
+    this.stageFrame.classList.remove('is-complete');
     this.currentIndex = 0;
     this.scores = [];
     this.hintsUsed = 0;
@@ -569,6 +571,7 @@ export class KanjiPractice {
         this.scores.reduce((acc, s) => acc + s, 0) / Math.max(this.scores.length, 1)
       );
       const hintLabel = this.hintsUsed === 1 ? '1 hint' : `${this.hintsUsed} hints`;
+      this.stageFrame.classList.add('is-complete');
       this._setCaption(`Completed · ${avg}% avg · ${hintLabel}`, 'is-ok');
     } else {
       this._setCaption(result.message, 'is-ok');
