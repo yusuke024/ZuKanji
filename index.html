@@ -57,6 +57,13 @@
       </div>
 
       <div class="header-actions">
+        <button type="button" id="btn-scan-kanji" class="icon-btn scan-btn" title="Extract kanji from an image (BYOK AI)" aria-label="Scan kanji from image">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M3.5 7V5.2A1.7 1.7 0 0 1 5.2 3.5H7M13 3.5h1.8a1.7 1.7 0 0 1 1.7 1.7V7M16.5 13v1.8a1.7 1.7 0 0 1-1.7 1.7H13M7 16.5H5.2a1.7 1.7 0 0 1-1.7-1.7V13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            <circle cx="10" cy="10" r="2.6" stroke="currentColor" stroke-width="1.5"/>
+          </svg>
+          <span>Scan</span>
+        </button>
         <button type="button" id="btn-install" class="icon-btn install-btn" hidden title="Install ZuKanji app">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <path d="M10 3v9m0 0l-3.5-3.5M10 12l3.5-3.5M4 15.5h12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
@@ -430,6 +437,145 @@
         </li>
       </ul>
       <p class="dialog-version" id="dialog-version"></p>
+    </div>
+  </dialog>
+
+  <!-- Scan Kanji from Image (BYOK Vision AI) -->
+  <dialog class="about-dialog scan-dialog" id="scan-dialog" aria-labelledby="scan-title">
+    <div class="dialog-header">
+      <div class="dialog-brand">
+        <span class="brand-seal brand-seal-sm scan-seal" aria-hidden="true">写</span>
+        <h2 id="scan-title">Scan Kanji from Image</h2>
+      </div>
+      <button type="button" id="btn-close-scan" class="nav-btn" aria-label="Close scanner">&times;</button>
+    </div>
+
+    <div class="dialog-body scan-body">
+      <!-- Compact active provider/model summary bar -->
+      <div class="scan-model-bar">
+        <div class="scan-model-info">
+          <span class="scan-status-dot" id="scan-status-dot" aria-hidden="true"></span>
+          <span class="scan-model-summary" id="scan-model-summary">Configure AI model</span>
+        </div>
+        <button type="button" id="btn-toggle-ai-settings" class="comp-action-btn" aria-expanded="false" aria-controls="scan-settings-panel">
+          Settings
+        </button>
+      </div>
+
+      <!-- Collapsible BYOK Provider & Model Settings -->
+      <div class="scan-settings" id="scan-settings-panel" hidden>
+        <div class="scan-field">
+          <label class="scan-label" for="ai-provider">Provider</label>
+          <select id="ai-provider" class="scan-input">
+            <option value="gemini">Google Gemini</option>
+            <option value="openai">OpenAI (GPT)</option>
+            <option value="anthropic">Anthropic (Claude)</option>
+            <option value="custom">Custom (OpenAI-compatible)</option>
+          </select>
+        </div>
+
+        <div class="scan-field" id="ai-base-url-row" hidden>
+          <label class="scan-label" for="ai-base-url">Base URL</label>
+          <input
+            type="url"
+            id="ai-base-url"
+            class="scan-input"
+            placeholder="https://openrouter.ai/api/v1"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+          >
+        </div>
+
+        <div class="scan-field">
+          <div class="scan-label-row">
+            <label class="scan-label" for="ai-model">Model</label>
+            <button type="button" id="btn-ai-fetch-models" class="picker-link-btn scan-inline-btn">Fetch list</button>
+          </div>
+          <input
+            type="text"
+            id="ai-model"
+            class="scan-input"
+            list="ai-model-list"
+            placeholder="e.g. gemini-2.5-flash"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+          >
+          <datalist id="ai-model-list"></datalist>
+        </div>
+
+        <div class="scan-field">
+          <div class="scan-label-row">
+            <label class="scan-label" for="ai-api-key">API Key</label>
+            <div class="scan-key-actions">
+              <button type="button" id="btn-ai-toggle-key" class="picker-link-btn scan-inline-btn">Show</button>
+              <button type="button" id="btn-ai-clear-key" class="picker-link-btn scan-inline-btn">Clear</button>
+            </div>
+          </div>
+          <input
+            type="password"
+            id="ai-api-key"
+            class="scan-input"
+            placeholder="Paste your API key"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+          >
+        </div>
+
+        <p class="scan-privacy-note" id="ai-settings-status">
+          Saved only in your browser&rsquo;s local storage and sent directly to your chosen provider.
+        </p>
+      </div>
+
+      <!-- Hidden file input (supports camera or gallery on mobile) -->
+      <input type="file" id="scan-file-input" accept="image/*" hidden>
+
+      <!-- Upload / Drop / Paste Zone -->
+      <button type="button" class="scan-dropzone" id="scan-dropzone">
+        <svg class="scan-drop-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 8V6.5A2.5 2.5 0 0 1 6.5 4H8M16 4h1.5A2.5 2.5 0 0 1 20 6.5V8M20 16v1.5a2.5 2.5 0 0 1-2.5 2.5H16M8 20H6.5A2.5 2.5 0 0 1 4 17.5V16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          <path d="M12 8.5v7m0-7l-2.8 2.8M12 8.5l2.8 2.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="scan-drop-title">Upload or take a photo</span>
+        <span class="scan-drop-sub">Signs, menus, books, manga, or paste a screenshot</span>
+      </button>
+
+      <!-- Selected Image Preview & Extract Action -->
+      <div class="scan-preview-wrap" id="scan-preview-wrap" hidden>
+        <div class="scan-preview-frame">
+          <img id="scan-preview-img" class="scan-preview-img" alt="Uploaded Japanese text preview">
+        </div>
+        <div class="scan-preview-actions">
+          <span class="scan-preview-meta" id="scan-preview-meta"></span>
+          <div class="scan-action-btns">
+            <button type="button" id="btn-scan-change-img" class="ctrl-btn ctrl-standalone scan-sm-btn">Change</button>
+            <button type="button" id="btn-scan-cancel" class="ctrl-btn ctrl-standalone scan-sm-btn" hidden>Cancel</button>
+            <button type="button" id="btn-scan-extract" class="ctrl-btn ctrl-primary scan-sm-btn">Extract Kanji</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Error message -->
+      <div class="scan-error" id="scan-error" role="alert" hidden></div>
+
+      <!-- Extraction Results -->
+      <div class="scan-results" id="scan-results" hidden>
+        <div class="scan-results-header">
+          <h3 class="scan-results-title" id="scan-results-title">Extracted Kanji</h3>
+          <button type="button" id="btn-scan-apply-grid" class="ctrl-btn ctrl-primary scan-apply-btn" hidden>
+            Filter Grid
+          </button>
+        </div>
+
+        <div class="scan-kanji-grid" id="scan-kanji-grid" role="list" aria-label="Extracted kanji characters"></div>
+
+        <div class="scan-detected-text" id="scan-detected-text-wrap" hidden>
+          <span class="scan-detected-label">Detected text</span>
+          <p class="scan-detected-copy" id="scan-detected-text" lang="ja"></p>
+        </div>
+      </div>
     </div>
   </dialog>
 

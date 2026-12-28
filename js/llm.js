@@ -1,0 +1,468 @@
+/**
+ * Minimal, zero-dependency BYOK Vision LLM adapter for ZuKanji.
+ * Calls Google Gemini, OpenAI (GPT), Anthropic (Claude), or any OpenAI-compatible
+ * endpoint directly from the browser using the user's own API key (stored locally).
+ */
+
+const STORAGE_KEY = 'zukanji_ai_config_v1';
+
+export const PROVIDERS = {
+  gemini: {
+    id: 'gemini',
+    label: 'Google Gemini',
+    shortLabel: 'Gemini',
+    defaultModel: 'gemini-2.5-flash',
+    presets: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
+    keyPlaceholder: 'AIza…',
+    requiresKey: true,
+  },
+  openai: {
+    id: 'openai',
+    label: 'OpenAI (GPT)',
+    shortLabel: 'OpenAI',
+    defaultModel: 'gpt-4o-mini',
+    presets: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1'],
+    keyPlaceholder: 'sk-…',
+    requiresKey: true,
+  },
+  anthropic: {
+    id: 'anthropic',
+    label: 'Anthropic (Claude)',
+    shortLabel: 'Claude',
+    defaultModel: 'claude-sonnet-4-5',
+    presets: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-5', 'claude-3-5-sonnet-latest'],
+    keyPlaceholder: 'sk-ant-…',
+    requiresKey: true,
+  },
+  custom: {
+    id: 'custom',
+    label: 'Custom (OpenAI-compatible)',
+    shortLabel: 'Custom',
+    defaultModel: 'google/gemini-2.5-flash',
+    defaultBaseUrl: 'https://openrouter.ai/api/v1',
+    presets: ['google/gemini-2.5-flash', 'openai/gpt-4o-mini', 'anthropic/claude-sonnet-4.5'],
+    keyPlaceholder: 'Optional for local Ollama / LM Studio',
+    requiresKey: false,
+  },
+};
+
+const EXTRACTION_SYSTEM_PROMPT =
+  'You are a precise Japanese OCR assistant. Read every visible Japanese text element in the image (horizontal or vertical, printed or handwritten) and return strict JSON with no markdown or extra commentary.';
+
+const EXTRACTION_USER_PROMPT =
+  'Extract all Japanese kanji characters visible in this image in natural reading order. ' +
+  'Return ONLY a JSON object in this exact shape: {"text":"full transcribed Japanese text","kanji":["漢","字"]}. ' +
+  'Include only kanji characters in the "kanji" array (no kana, punctuation, or Latin letters), deduplicated in order of appearance. ' +
+  'If no kanji are visible, return {"text":"","kanji":[]}.';
+
+function createDefaultConfig() {
+  return {
+    provider: 'gemini',
+    apiKeys: {
+      gemini: '',
+      openai: '',
+      anthropic: '',
+      custom: '',
+    },
+    models: {
+      gemini: PROVIDERS.gemini.defaultModel,
+      openai: PROVIDERS.openai.defaultModel,
+      anthropic: PROVIDERS.anthropic.defaultModel,
+      custom: PROVIDERS.custom.defaultModel,
+    },
+    customBaseUrl: PROVIDERS.custom.defaultBaseUrl,
+  };
+}
+
+export function loadAiConfig() {
+  const defaults = createDefaultConfig();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    const provider = PROVIDERS[parsed.provider] ? parsed.provider : defaults.provider;
+    return {
+      provider,
+      apiKeys: { ...defaults.apiKeys, ...(parsed.apiKeys || {}) },
+      models: { ...defaults.models, ...(parsed.models || {}) },
+      customBaseUrl: typeof parsed.customBaseUrl === 'string' && parsed.customBaseUrl.trim()
+        ? parsed.customBaseUrl.trim()
+        : defaults.customBaseUrl,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveAiConfig(config) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+  } catch {
+    // Ignore private-mode storage quota failures
+  }
+}
+
+export function clearAiConfig() {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+  return createDefaultConfig();
+}
+
+export function getActiveProviderState(config) {
+  const providerId = PROVIDERS[config.provider] ? config.provider : 'gemini';
+  const spec = PROVIDERS[providerId];
+  const apiKey = (config.apiKeys?.[providerId] || '').trim();
+  const model = (config.models?.[providerId] || spec.defaultModel).trim();
+  const baseUrl = (config.customBaseUrl || PROVIDERS.custom.defaultBaseUrl).trim().replace(/\/+$/, '');
+  const isReady = Boolean(model) && (!spec.requiresKey || Boolean(apiKey)) && (providerId !== 'custom' || Boolean(baseUrl));
+  return { providerId, spec, apiKey, model, baseUrl, isReady };
+}
+
+/**
+ * Downscale and JPEG-compress an uploaded/pasted image in the browser so phone
+ * camera photos stay crisp for kanji OCR while staying small (~150-300 KB).
+ */
+export async function prepareImageForVision(file, { maxDimension = 1600, quality = 0.86 } = {}) {
+  if (!file || !(file instanceof Blob)) {
+    throw new Error('Please choose a valid image file.');
+  }
+
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Could not read the selected image.'));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Unsupported or corrupted image format.'));
+    el.src = dataUrl;
+  });
+
+  const srcW = img.naturalWidth || img.width || 1;
+  const srcH = img.naturalHeight || img.height || 1;
+  const scale = Math.min(1, maxDimension / Math.max(srcW, srcH));
+  const width = Math.max(1, Math.round(srcW * scale));
+  const height = Math.max(1, Math.round(srcH * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  // Fill white behind transparent PNGs so dark strokes stay legible in JPEG
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const mimeType = 'image/jpeg';
+  const outDataUrl = canvas.toDataURL(mimeType, quality);
+  const commaIdx = outDataUrl.indexOf(',');
+  const base64 = commaIdx >= 0 ? outDataUrl.slice(commaIdx + 1) : '';
+  if (!base64) {
+    throw new Error('Could not encode image for upload.');
+  }
+
+  return { base64, mimeType, dataUrl: outDataUrl, width, height };
+}
+
+/**
+ * Extract unique Han/Kanji characters in reading order from a model's JSON or plain-text reply.
+ */
+export function parseKanjiResponse(rawText) {
+  const raw = String(rawText || '').trim();
+  let transcribedText = '';
+  let candidateSource = raw;
+
+  // Try parsing raw JSON or fenced ```json ... ``` block
+  const candidates = [raw];
+  const fenceMatch = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch && fenceMatch[1]) {
+    candidates.unshift(fenceMatch[1].trim());
+  }
+  const firstBrace = raw.indexOf('{');
+  const lastBrace = raw.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    candidates.push(raw.slice(firstBrace, lastBrace + 1));
+  }
+
+  for (const cand of candidates) {
+    try {
+      const obj = JSON.parse(cand);
+      if (obj && typeof obj === 'object') {
+        if (typeof obj.text === 'string') {
+          transcribedText = obj.text.trim();
+        }
+        const fromArr = Array.isArray(obj.kanji) ? obj.kanji.join('') : '';
+        candidateSource = fromArr + (transcribedText ? `\n${transcribedText}` : '');
+        break;
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+
+  const seen = new Set();
+  const kanji = [];
+  const matches = candidateSource.match(/\p{Script=Han}/gu) || [];
+  for (const ch of matches) {
+    // Skip iteration mark 々 when standalone or keep? Keep real Han characters, skip 々 (U+3005 is Script=Common anyway)
+    if (!seen.has(ch)) {
+      seen.add(ch);
+      kanji.push(ch);
+    }
+  }
+
+  return { kanji, text: transcribedText };
+}
+
+/**
+ * Build provider-specific HTTP request URL, headers, and JSON body for vision extraction.
+ */
+export function buildProviderRequest(config, image) {
+  const { providerId, spec, apiKey, model, baseUrl } = getActiveProviderState(config);
+  if (!model) {
+    throw new Error(`Enter a model name for ${spec.label}.`);
+  }
+  if (spec.requiresKey && !apiKey) {
+    throw new Error(`Enter your ${spec.label} API key in Model Settings.`);
+  }
+
+  if (providerId === 'gemini') {
+    const encodedModel = encodeURIComponent(model.replace(/^models\//, ''));
+    return {
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}:generateContent`,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: {
+        systemInstruction: {
+          parts: [{ text: EXTRACTION_SYSTEM_PROMPT }],
+        },
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { text: EXTRACTION_USER_PROMPT },
+              {
+                inlineData: {
+                  mimeType: image.mimeType,
+                  data: image.base64,
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0,
+          responseMimeType: 'application/json',
+        },
+      },
+    };
+  }
+
+  if (providerId === 'anthropic') {
+    return {
+      url: 'https://api.anthropic.com/v1/messages',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+      body: {
+        model,
+        max_tokens: 1024,
+        temperature: 0,
+        system: EXTRACTION_SYSTEM_PROMPT,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'image',
+                source: {
+                  type: 'base64',
+                  media_type: image.mimeType,
+                  data: image.base64,
+                },
+              },
+              {
+                type: 'text',
+                text: EXTRACTION_USER_PROMPT,
+              },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  // OpenAI or Custom OpenAI-compatible (OpenRouter, Groq, Ollama, LM Studio, etc.)
+  const root = providerId === 'openai' ? 'https://api.openai.com/v1' : baseUrl;
+  if (!root) {
+    throw new Error('Enter a Base URL for your custom OpenAI-compatible provider.');
+  }
+  const headers = {
+    'Content-Type': 'application/json',
+  };
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+
+  return {
+    url: `${root}/chat/completions`,
+    headers,
+    body: {
+      model,
+      temperature: 0,
+      max_tokens: 1024,
+      messages: [
+        { role: 'system', content: EXTRACTION_SYSTEM_PROMPT },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: EXTRACTION_USER_PROMPT },
+            {
+              type: 'image_url',
+              image_url: {
+                url: `data:${image.mimeType};base64,${image.base64}`,
+                detail: 'high',
+              },
+            },
+          ],
+        },
+      ],
+    },
+  };
+}
+
+function extractResponseText(providerId, payload) {
+  if (providerId === 'gemini') {
+    const parts = payload?.candidates?.[0]?.content?.parts;
+    if (Array.isArray(parts)) {
+      return parts.map((p) => p?.text || '').join('\n');
+    }
+    return '';
+  }
+
+  if (providerId === 'anthropic') {
+    const content = payload?.content;
+    if (Array.isArray(content)) {
+      return content.filter((b) => b?.type === 'text').map((b) => b.text || '').join('\n');
+    }
+    return '';
+  }
+
+  // OpenAI / Custom OpenAI-compatible
+  const msg = payload?.choices?.[0]?.message?.content;
+  if (typeof msg === 'string') return msg;
+  if (Array.isArray(msg)) {
+    return msg.map((part) => (typeof part === 'string' ? part : part?.text || '')).join('\n');
+  }
+  return '';
+}
+
+function formatApiError(status, payload, providerLabel) {
+  const detail =
+    payload?.error?.message ||
+    (typeof payload?.error === 'string' ? payload.error : '') ||
+    payload?.message ||
+    '';
+  if (status === 401 || status === 403) {
+    return detail || `${providerLabel} rejected the API key (HTTP ${status}).`;
+  }
+  if (status === 404) {
+    return detail || `Model or endpoint not found on ${providerLabel} (HTTP 404).`;
+  }
+  if (status === 429) {
+    return detail || `${providerLabel} rate limit or quota exceeded (HTTP 429).`;
+  }
+  return detail || `${providerLabel} request failed (HTTP ${status}).`;
+}
+
+export async function extractKanjiFromImage(config, image, { signal } = {}) {
+  const { providerId, spec } = getActiveProviderState(config);
+  const req = buildProviderRequest(config, image);
+
+  let resp;
+  try {
+    resp = await fetch(req.url, {
+      method: 'POST',
+      headers: req.headers,
+      body: JSON.stringify(req.body),
+      signal,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    throw new Error(
+      `Could not reach ${spec.label}. Check your internet connection, Base URL, or CORS settings.`
+    );
+  }
+
+  const payload = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    throw new Error(formatApiError(resp.status, payload, spec.label));
+  }
+
+  const rawText = extractResponseText(providerId, payload);
+  return parseKanjiResponse(rawText);
+}
+
+/**
+ * Fetch available model IDs from the selected provider so users can pick any live model.
+ */
+export async function fetchProviderModels(config, { signal } = {}) {
+  const { providerId, spec, apiKey, baseUrl } = getActiveProviderState(config);
+  if (spec.requiresKey && !apiKey) {
+    throw new Error(`Enter your ${spec.label} API key first to fetch models.`);
+  }
+
+  let url;
+  const headers = {};
+
+  if (providerId === 'gemini') {
+    url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100';
+    headers['x-goog-api-key'] = apiKey;
+  } else if (providerId === 'anthropic') {
+    url = 'https://api.anthropic.com/v1/models?limit=100';
+    headers['x-api-key'] = apiKey;
+    headers['anthropic-version'] = '2023-06-01';
+    headers['anthropic-dangerous-direct-browser-access'] = 'true';
+  } else {
+    const root = providerId === 'openai' ? 'https://api.openai.com/v1' : baseUrl;
+    if (!root) throw new Error('Enter a Base URL first.');
+    url = `${root}/models`;
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  }
+
+  let resp;
+  try {
+    resp = await fetch(url, { method: 'GET', headers, signal });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    throw new Error(`Could not fetch models from ${spec.label}.`);
+  }
+
+  const payload = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    throw new Error(formatApiError(resp.status, payload, spec.label));
+  }
+
+  if (providerId === 'gemini') {
+    const models = (payload?.models || [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter(Boolean);
+    return Array.from(new Set(models));
+  }
+
+  const list = Array.isArray(payload?.data) ? payload.data : [];
+  const ids = list.map((m) => String(m?.id || '')).filter(Boolean);
+  return Array.from(new Set(ids)).sort();
+}

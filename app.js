@@ -1,6 +1,15 @@
 import { StrokeAnimator } from './js/animator.js';
 import { KanjiPractice } from './js/practice.js';
 import { kanaToRomaji, katakanaToHiragana } from './js/romaji.js';
+import {
+  PROVIDERS,
+  loadAiConfig,
+  saveAiConfig,
+  getActiveProviderState,
+  prepareImageForVision,
+  extractKanjiFromImage,
+  fetchProviderModels,
+} from './js/llm.js';
 
 /**
  * Standard KRADFILE EUC-JP stand-in glyphs mapped to recognizable radical glyphs
@@ -146,6 +155,7 @@ const els = {
   sentencesCount: document.getElementById('sentences-count'),
   detailSentences: document.getElementById('detail-sentences'),
 
+  btnScanKanji: document.getElementById('btn-scan-kanji'),
   btnInstall: document.getElementById('btn-install'),
   btnAbout: document.getElementById('btn-about'),
   aboutDialog: document.getElementById('about-dialog'),
@@ -153,6 +163,38 @@ const els = {
   dialogVersion: document.getElementById('dialog-version'),
   btnOfflineSync: document.getElementById('btn-offline-sync'),
   offlineSyncStatus: document.getElementById('offline-sync-status'),
+
+  scanDialog: document.getElementById('scan-dialog'),
+  btnCloseScan: document.getElementById('btn-close-scan'),
+  scanStatusDot: document.getElementById('scan-status-dot'),
+  scanModelSummary: document.getElementById('scan-model-summary'),
+  btnToggleAiSettings: document.getElementById('btn-toggle-ai-settings'),
+  scanSettingsPanel: document.getElementById('scan-settings-panel'),
+  aiProvider: document.getElementById('ai-provider'),
+  aiBaseUrlRow: document.getElementById('ai-base-url-row'),
+  aiBaseUrl: document.getElementById('ai-base-url'),
+  aiModel: document.getElementById('ai-model'),
+  aiModelList: document.getElementById('ai-model-list'),
+  btnAiFetchModels: document.getElementById('btn-ai-fetch-models'),
+  aiApiKey: document.getElementById('ai-api-key'),
+  btnAiToggleKey: document.getElementById('btn-ai-toggle-key'),
+  btnAiClearKey: document.getElementById('btn-ai-clear-key'),
+  aiSettingsStatus: document.getElementById('ai-settings-status'),
+  scanFileInput: document.getElementById('scan-file-input'),
+  scanDropzone: document.getElementById('scan-dropzone'),
+  scanPreviewWrap: document.getElementById('scan-preview-wrap'),
+  scanPreviewImg: document.getElementById('scan-preview-img'),
+  scanPreviewMeta: document.getElementById('scan-preview-meta'),
+  btnScanChangeImg: document.getElementById('btn-scan-change-img'),
+  btnScanCancel: document.getElementById('btn-scan-cancel'),
+  btnScanExtract: document.getElementById('btn-scan-extract'),
+  scanError: document.getElementById('scan-error'),
+  scanResults: document.getElementById('scan-results'),
+  scanResultsTitle: document.getElementById('scan-results-title'),
+  btnScanApplyGrid: document.getElementById('btn-scan-apply-grid'),
+  scanKanjiGrid: document.getElementById('scan-kanji-grid'),
+  scanDetectedTextWrap: document.getElementById('scan-detected-text-wrap'),
+  scanDetectedText: document.getElementById('scan-detected-text'),
 };
 
 // Application state
@@ -173,10 +215,18 @@ const state = {
 
   gradeFilter: 'all',
   selectedComponents: [], // [{ glyph, display }]
+  scannedKanji: [],       // unique kanji chars extracted from uploaded image (grid filter)
   pickerOpen: false,
   pickerStrokeFilter: 'all',
   searchQuery: '',
   sortBy: 'grade',
+
+  aiConfig: loadAiConfig(),
+  scanSettingsOpen: false,
+  scanImage: null,
+  scanResult: null,
+  scanAbortController: null,
+  fetchedModelsByProvider: {},
 
   filtered: [],
   renderedCount: 0,
@@ -577,7 +627,13 @@ function updateGridFooter() {
     return;
   }
 
-  if (unloaded.length && !state.searchQuery.trim() && state.selectedComponents.length === 0 && state.sortBy === 'grade') {
+  if (
+    unloaded.length &&
+    !state.searchQuery.trim() &&
+    state.selectedComponents.length === 0 &&
+    state.scannedKanji.length === 0 &&
+    state.sortBy === 'grade'
+  ) {
     const nextChunk = unloaded[0];
     const totalExpected = state.gradeFilter === 'all'
       ? (state.meta?.count || state.filtered.length)
@@ -600,6 +656,7 @@ function updateResultCountLabel() {
     state.gradeFilter === 'all' &&
     !state.searchQuery.trim() &&
     state.selectedComponents.length === 0 &&
+    state.scannedKanji.length === 0 &&
     state.sortBy === 'grade';
 
   if (state.isLoadingAll) {
@@ -628,9 +685,15 @@ function applyFiltersAndSort({ preserveScroll = false } = {}) {
   const qHira = katakanaToHiragana(q);
   const grade = state.gradeFilter;
   const comps = state.selectedComponents;
+  const scanned = state.scannedKanji;
+  const scannedIndex = scanned.length > 0 ? new Map(scanned.map((ch, i) => [ch, i])) : null;
 
   const matched = state.allKanji.filter((item) => {
     if (grade !== 'all' && String(item.g) !== grade) {
+      return false;
+    }
+
+    if (scannedIndex && !scannedIndex.has(item.k)) {
       return false;
     }
 
@@ -653,6 +716,8 @@ function applyFiltersAndSort({ preserveScroll = false } = {}) {
     matched.sort((a, b) => a.s - b.s || (a.g || 99) - (b.g || 99) || (a.f || 99999) - (b.f || 99999));
   } else if (state.sortBy === 'freq') {
     matched.sort((a, b) => (a.f || 99999) - (b.f || 99999) || (a.g || 99) - (b.g || 99));
+  } else if (scannedIndex) {
+    matched.sort((a, b) => scannedIndex.get(a.k) - scannedIndex.get(b.k));
   } else {
     matched.sort((a, b) => a._order - b._order);
   }
@@ -671,6 +736,7 @@ function applyFiltersAndSort({ preserveScroll = false } = {}) {
     state.sortBy === 'grade' &&
     !q &&
     comps.length === 0 &&
+    scanned.length === 0 &&
     state.renderedCount > 0 &&
     matched.length > state.renderedCount &&
     els.grid.children.length === state.renderedCount;
@@ -1179,19 +1245,29 @@ function isComponentSelected(rawGlyph, displayGlyph) {
 function renderActiveComponentChips() {
   const comps = state.selectedComponents;
   const count = comps.length;
+  const scanCount = state.scannedKanji.length;
 
   els.btnComponentPicker.classList.toggle('is-active', state.pickerOpen || count > 0);
   els.componentPickerBadge.hidden = count === 0;
   els.componentPickerBadge.textContent = String(count);
   els.btnPickerClear.hidden = count === 0;
+  if (els.btnScanKanji) {
+    els.btnScanKanji.classList.toggle('is-active', scanCount > 0);
+  }
 
-  if (count === 0) {
+  if (count === 0 && scanCount === 0) {
     els.activeComponentChips.hidden = true;
     els.activeComponentChips.innerHTML = '';
     return;
   }
 
   els.activeComponentChips.hidden = false;
+  const scanChipHtml = scanCount > 0
+    ? `<span class="active-chip active-chip-scan">
+        <span>Photo (${scanCount})</span>
+        <button type="button" class="active-chip-clear" data-clear-scan="true" aria-label="Clear scanned photo filter">&times;</button>
+      </span>`
+    : '';
   const chipsHtml = comps
     .map(
       (c) => `<span class="active-chip">
@@ -1200,10 +1276,10 @@ function renderActiveComponentChips() {
       </span>`
     )
     .join('');
-  const resetHtml = count >= 2
+  const resetHtml = count + (scanCount > 0 ? 1 : 0) >= 2
     ? '<button type="button" class="active-chips-reset" data-clear-all-comps="true">Clear</button>'
     : '';
-  els.activeComponentChips.innerHTML = chipsHtml + resetHtml;
+  els.activeComponentChips.innerHTML = scanChipHtml + chipsHtml + resetHtml;
 }
 
 function renderComponentPicker() {
@@ -1391,6 +1467,12 @@ function removeComponentFilter(displayGlyph) {
   applyFiltersAndSort();
 }
 
+function clearScannedFilter() {
+  state.scannedKanji = [];
+  renderActiveComponentChips();
+  applyFiltersAndSort();
+}
+
 function clearComponentFilters() {
   state.selectedComponents = [];
   renderActiveComponentChips();
@@ -1400,6 +1482,7 @@ function clearComponentFilters() {
 function resetAllFilters() {
   state.gradeFilter = 'all';
   state.selectedComponents = [];
+  state.scannedKanji = [];
   state.searchQuery = '';
   els.searchInput.value = '';
   els.searchClear.hidden = true;
@@ -1413,6 +1496,296 @@ function resetAllFilters() {
 
   renderActiveComponentChips();
   applyFiltersAndSort();
+}
+
+/* ==========================================================================
+   Scan Kanji from Image (BYOK Vision AI)
+   ========================================================================== */
+
+const DEFAULT_AI_PRIVACY_NOTE =
+  "Saved only in your browser's local storage and sent directly to your chosen provider.";
+
+function setAiSettingsStatus(message, tone = '') {
+  if (!els.aiSettingsStatus) return;
+  els.aiSettingsStatus.textContent = message || DEFAULT_AI_PRIVACY_NOTE;
+  els.aiSettingsStatus.classList.toggle('is-ok', tone === 'ok');
+  els.aiSettingsStatus.classList.toggle('is-error', tone === 'error');
+}
+
+function setScanSettingsOpen(open) {
+  state.scanSettingsOpen = Boolean(open);
+  if (els.scanSettingsPanel) {
+    els.scanSettingsPanel.hidden = !state.scanSettingsOpen;
+  }
+  if (els.btnToggleAiSettings) {
+    els.btnToggleAiSettings.setAttribute('aria-expanded', String(state.scanSettingsOpen));
+    els.btnToggleAiSettings.textContent = state.scanSettingsOpen ? 'Hide' : 'Settings';
+  }
+}
+
+function renderAiModelDatalist(providerId) {
+  if (!els.aiModelList) return;
+  const spec = PROVIDERS[providerId] || PROVIDERS.gemini;
+  const fetched = state.fetchedModelsByProvider[providerId] || [];
+  const combined = Array.from(new Set([...spec.presets, ...fetched]));
+  els.aiModelList.innerHTML = combined
+    .map((id) => `<option value="${escapeHtml(id)}"></option>`)
+    .join('');
+}
+
+function syncAiSettingsUI() {
+  const { providerId, spec, apiKey, model, baseUrl, isReady } = getActiveProviderState(state.aiConfig);
+
+  if (els.aiProvider && els.aiProvider.value !== providerId) {
+    els.aiProvider.value = providerId;
+  }
+  if (els.aiBaseUrlRow) {
+    els.aiBaseUrlRow.hidden = providerId !== 'custom';
+  }
+  if (els.aiBaseUrl && document.activeElement !== els.aiBaseUrl) {
+    els.aiBaseUrl.value = baseUrl;
+  }
+  if (els.aiModel && document.activeElement !== els.aiModel) {
+    els.aiModel.value = model;
+  }
+  if (els.aiModel) {
+    els.aiModel.placeholder = `e.g. ${spec.defaultModel}`;
+  }
+  if (els.aiApiKey && document.activeElement !== els.aiApiKey) {
+    els.aiApiKey.value = apiKey;
+  }
+  if (els.aiApiKey) {
+    els.aiApiKey.placeholder = spec.keyPlaceholder;
+  }
+
+  renderAiModelDatalist(providerId);
+
+  if (els.scanStatusDot) {
+    els.scanStatusDot.classList.toggle('is-ready', isReady);
+  }
+  if (els.scanModelSummary) {
+    els.scanModelSummary.textContent = isReady
+      ? `${spec.shortLabel} · ${model}`
+      : `${spec.shortLabel} · Add API key to scan`;
+  }
+}
+
+function showScanError(message) {
+  if (!els.scanError) return;
+  if (!message) {
+    els.scanError.hidden = true;
+    els.scanError.textContent = '';
+    return;
+  }
+  els.scanError.hidden = false;
+  els.scanError.textContent = message;
+}
+
+function setScanBusy(busy) {
+  if (els.btnScanExtract) {
+    els.btnScanExtract.disabled = busy;
+    els.btnScanExtract.textContent = busy ? 'Extracting…' : 'Extract Kanji';
+  }
+  if (els.btnScanChangeImg) {
+    els.btnScanChangeImg.disabled = busy;
+  }
+  if (els.btnScanCancel) {
+    els.btnScanCancel.hidden = !busy;
+  }
+}
+
+function openScanDialog() {
+  syncAiSettingsUI();
+  const { isReady } = getActiveProviderState(state.aiConfig);
+  setScanSettingsOpen(!isReady);
+  setAiSettingsStatus(DEFAULT_AI_PRIVACY_NOTE);
+  showScanError('');
+  if (typeof els.scanDialog.showModal === 'function') {
+    els.scanDialog.showModal();
+  }
+}
+
+function closeScanDialog() {
+  if (state.scanAbortController) {
+    state.scanAbortController.abort();
+    state.scanAbortController = null;
+    setScanBusy(false);
+  }
+  if (els.scanDialog.open) {
+    els.scanDialog.close();
+  }
+}
+
+async function handleScanFile(file) {
+  if (!file) return;
+  if (file.type && !file.type.startsWith('image/')) {
+    showScanError('Please upload an image file (JPG, PNG, WebP, or HEIC).');
+    return;
+  }
+
+  showScanError('');
+  if (els.scanResults) els.scanResults.hidden = true;
+  state.scanResult = null;
+
+  try {
+    const prepared = await prepareImageForVision(file);
+    state.scanImage = prepared;
+    els.scanPreviewImg.src = prepared.dataUrl;
+    const approxKb = Math.max(1, Math.round((prepared.base64.length * 3) / 4 / 1024));
+    els.scanPreviewMeta.textContent = `${prepared.width} × ${prepared.height} · ~${approxKb} KB`;
+    els.scanDropzone.hidden = true;
+    els.scanPreviewWrap.hidden = false;
+  } catch (err) {
+    showScanError(err?.message || 'Could not load that image.');
+  }
+}
+
+function renderScanResults(result) {
+  const kanjiList = result?.kanji || [];
+  const detectedText = (result?.text || '').trim();
+  const joyoKanji = kanjiList.filter((ch) => state.allCharsSet.has(ch) || state.kanjiMap.has(ch));
+
+  els.scanResults.hidden = false;
+  els.scanResultsTitle.textContent = kanjiList.length
+    ? `Found ${kanjiList.length} ${kanjiList.length === 1 ? 'kanji' : 'kanji'}${joyoKanji.length < kanjiList.length ? ` · ${joyoKanji.length} in Jōyō` : ''}`
+    : 'No kanji detected';
+
+  if (joyoKanji.length > 0) {
+    els.btnScanApplyGrid.hidden = false;
+    els.btnScanApplyGrid.textContent = `Filter Grid (${joyoKanji.length})`;
+  } else {
+    els.btnScanApplyGrid.hidden = true;
+  }
+
+  if (kanjiList.length === 0) {
+    els.scanKanjiGrid.innerHTML =
+      '<div class="scan-empty-result">No Japanese kanji characters were found in this image.</div>';
+  } else {
+    els.scanKanjiGrid.innerHTML = kanjiList
+      .map((ch) => {
+        const item = state.kanjiMap.get(ch);
+        const inJoyo = Boolean(item || state.allCharsSet.has(ch));
+        if (inJoyo) {
+          const meaning = item?.m?.[0] || 'Inspect';
+          return `<button type="button" class="scan-kanji-chip" role="listitem" data-scan-open="${escapeHtml(ch)}" title="Open ${escapeHtml(ch)} stroke order &amp; practice">
+            <span class="scan-chip-glyph" lang="ja">${escapeHtml(ch)}</span>
+            <span class="scan-chip-sub">${escapeHtml(meaning)}</span>
+          </button>`;
+        }
+        return `<div class="scan-kanji-chip is-non-joyo" role="listitem" title="${escapeHtml(ch)} is outside the 2,136 Jōyō kanji dataset">
+          <span class="scan-chip-glyph" lang="ja">${escapeHtml(ch)}</span>
+          <span class="scan-chip-sub">Non-Jōyō</span>
+        </div>`;
+      })
+      .join('');
+  }
+
+  if (detectedText) {
+    els.scanDetectedTextWrap.hidden = false;
+    const kanjiSet = new Set(kanjiList);
+    els.scanDetectedText.innerHTML = Array.from(detectedText)
+      .map((ch) =>
+        kanjiSet.has(ch)
+          ? `<span class="kanji-mark">${escapeHtml(ch)}</span>`
+          : escapeHtml(ch)
+      )
+      .join('');
+  } else {
+    els.scanDetectedTextWrap.hidden = true;
+    els.scanDetectedText.textContent = '';
+  }
+}
+
+async function runScanExtraction() {
+  if (!state.scanImage) {
+    showScanError('Upload or paste an image first.');
+    return;
+  }
+
+  const { isReady, spec } = getActiveProviderState(state.aiConfig);
+  if (!isReady) {
+    setScanSettingsOpen(true);
+    showScanError(`Configure your ${spec.label} API key and model before extracting.`);
+    els.aiApiKey.focus();
+    return;
+  }
+
+  showScanError('');
+  if (state.scanAbortController) {
+    state.scanAbortController.abort();
+  }
+  const controller = new AbortController();
+  state.scanAbortController = controller;
+  setScanBusy(true);
+
+  try {
+    // Load remaining kanji chunks in parallel so meanings are ready for every Jōyō kanji found
+    const [result] = await Promise.all([
+      extractKanjiFromImage(state.aiConfig, state.scanImage, { signal: controller.signal }),
+      ensureAllChunksLoaded().catch(() => {}),
+    ]);
+    if (controller.signal.aborted) return;
+    state.scanResult = result;
+    renderScanResults(result);
+    setScanSettingsOpen(false);
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
+    showScanError(err?.message || 'Could not extract kanji from the image.');
+  } finally {
+    if (state.scanAbortController === controller) {
+      state.scanAbortController = null;
+    }
+    setScanBusy(false);
+  }
+}
+
+async function applyScannedKanjiToGrid() {
+  const kanjiList = state.scanResult?.kanji || [];
+  const joyoKanji = kanjiList.filter((ch) => state.allCharsSet.has(ch) || state.kanjiMap.has(ch));
+  if (joyoKanji.length === 0) return;
+
+  await ensureAllChunksLoaded();
+  state.scannedKanji = joyoKanji;
+  state.gradeFilter = 'all';
+  state.selectedComponents = [];
+  state.searchQuery = '';
+  els.searchInput.value = '';
+  els.searchClear.hidden = true;
+  els.searchWrap.classList.remove('has-value');
+  els.gradeFilters.querySelectorAll('.filter-pill').forEach((pill) => {
+    const active = pill.dataset.grade === 'all';
+    pill.classList.toggle('is-active', active);
+    pill.setAttribute('aria-selected', String(active));
+  });
+
+  renderActiveComponentChips();
+  applyFiltersAndSort();
+  closeScanDialog();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function handleFetchAiModels() {
+  const { providerId, spec } = getActiveProviderState(state.aiConfig);
+  els.btnAiFetchModels.disabled = true;
+  els.btnAiFetchModels.textContent = 'Fetching…';
+  setAiSettingsStatus(`Loading models from ${spec.label}…`);
+
+  try {
+    const models = await fetchProviderModels(state.aiConfig);
+    state.fetchedModelsByProvider[providerId] = models;
+    renderAiModelDatalist(providerId);
+    setAiSettingsStatus(
+      models.length
+        ? `Loaded ${models.length} models — pick from the Model dropdown or type any ID.`
+        : `No models returned by ${spec.label}. Type any model ID directly.`,
+      models.length ? 'ok' : ''
+    );
+  } catch (err) {
+    setAiSettingsStatus(err?.message || `Could not fetch models from ${spec.label}.`, 'error');
+  } finally {
+    els.btnAiFetchModels.disabled = false;
+    els.btnAiFetchModels.textContent = 'Fetch list';
+  }
 }
 
 function updateNavButtons() {
@@ -1772,12 +2145,17 @@ function bindEvents() {
   });
 
   els.activeComponentChips.addEventListener('click', (e) => {
+    if (e.target.closest('[data-clear-scan]')) {
+      clearScannedFilter();
+      return;
+    }
     const removeBtn = e.target.closest('[data-remove-comp]');
     if (removeBtn) {
       removeComponentFilter(removeBtn.dataset.removeComp);
       return;
     }
     if (e.target.closest('[data-clear-all-comps]')) {
+      state.scannedKanji = [];
       clearComponentFilters();
     }
   });
@@ -1889,12 +2267,139 @@ function bindEvents() {
   });
   els.btnOfflineSync.addEventListener('click', downloadAllForOffline);
 
+  // Scan Kanji from Image (BYOK Vision AI) dialog
+  if (els.btnScanKanji && els.scanDialog) {
+    els.btnScanKanji.addEventListener('click', openScanDialog);
+    els.btnCloseScan.addEventListener('click', closeScanDialog);
+    els.scanDialog.addEventListener('click', (e) => {
+      if (e.target === els.scanDialog) closeScanDialog();
+    });
+    els.scanDialog.addEventListener('cancel', () => {
+      if (state.scanAbortController) {
+        state.scanAbortController.abort();
+        state.scanAbortController = null;
+        setScanBusy(false);
+      }
+    });
+
+    els.btnToggleAiSettings.addEventListener('click', () => {
+      setScanSettingsOpen(!state.scanSettingsOpen);
+    });
+
+    els.aiProvider.addEventListener('change', () => {
+      state.aiConfig.provider = els.aiProvider.value;
+      saveAiConfig(state.aiConfig);
+      setAiSettingsStatus(DEFAULT_AI_PRIVACY_NOTE);
+      syncAiSettingsUI();
+    });
+
+    els.aiBaseUrl.addEventListener('input', () => {
+      state.aiConfig.customBaseUrl = els.aiBaseUrl.value.trim();
+      saveAiConfig(state.aiConfig);
+      syncAiSettingsUI();
+    });
+
+    els.aiModel.addEventListener('input', () => {
+      const p = state.aiConfig.provider;
+      state.aiConfig.models[p] = els.aiModel.value.trim();
+      saveAiConfig(state.aiConfig);
+      syncAiSettingsUI();
+    });
+
+    els.aiApiKey.addEventListener('input', () => {
+      const p = state.aiConfig.provider;
+      state.aiConfig.apiKeys[p] = els.aiApiKey.value.trim();
+      saveAiConfig(state.aiConfig);
+      syncAiSettingsUI();
+    });
+
+    els.btnAiToggleKey.addEventListener('click', () => {
+      const hidden = els.aiApiKey.type === 'password';
+      els.aiApiKey.type = hidden ? 'text' : 'password';
+      els.btnAiToggleKey.textContent = hidden ? 'Hide' : 'Show';
+    });
+
+    els.btnAiClearKey.addEventListener('click', () => {
+      const p = state.aiConfig.provider;
+      state.aiConfig.apiKeys[p] = '';
+      saveAiConfig(state.aiConfig);
+      els.aiApiKey.value = '';
+      setAiSettingsStatus('API key cleared from this browser.');
+      syncAiSettingsUI();
+    });
+
+    els.btnAiFetchModels.addEventListener('click', handleFetchAiModels);
+
+    els.scanDropzone.addEventListener('click', () => els.scanFileInput.click());
+    els.btnScanChangeImg.addEventListener('click', () => els.scanFileInput.click());
+
+    els.scanFileInput.addEventListener('change', () => {
+      const file = els.scanFileInput.files?.[0];
+      if (file) handleScanFile(file);
+      els.scanFileInput.value = '';
+    });
+
+    // Drag & drop image onto dropzone or dialog body
+    ['dragenter', 'dragover'].forEach((evName) => {
+      els.scanDialog.addEventListener(evName, (e) => {
+        e.preventDefault();
+        els.scanDropzone.classList.add('is-dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach((evName) => {
+      els.scanDialog.addEventListener(evName, (e) => {
+        e.preventDefault();
+        els.scanDropzone.classList.remove('is-dragover');
+      });
+    });
+    els.scanDialog.addEventListener('drop', (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleScanFile(file);
+    });
+
+    // Paste screenshot directly while Scan dialog is open
+    document.addEventListener('paste', (e) => {
+      if (!els.scanDialog.open) return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            handleScanFile(file);
+            return;
+          }
+        }
+      }
+    });
+
+    els.btnScanExtract.addEventListener('click', runScanExtraction);
+    els.btnScanCancel.addEventListener('click', () => {
+      if (state.scanAbortController) {
+        state.scanAbortController.abort();
+        state.scanAbortController = null;
+        setScanBusy(false);
+      }
+    });
+    els.btnScanApplyGrid.addEventListener('click', applyScannedKanjiToGrid);
+
+    els.scanKanjiGrid.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-scan-open]');
+      if (!chip) return;
+      const char = chip.dataset.scanOpen;
+      closeScanDialog();
+      selectKanji(char);
+    });
+  }
+
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
     const tag = document.activeElement?.tagName;
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    const modalOpen = els.aboutDialog.open || Boolean(els.scanDialog?.open);
 
-    if (e.key === '/' && !isTyping && !els.aboutDialog.open) {
+    if (e.key === '/' && !isTyping && !modalOpen) {
       e.preventDefault();
       els.searchInput.focus();
       els.searchInput.select();
@@ -1902,7 +2407,9 @@ function bindEvents() {
     }
 
     if (e.key === 'Escape') {
-      if (els.aboutDialog.open) {
+      if (els.scanDialog?.open) {
+        closeScanDialog();
+      } else if (els.aboutDialog.open) {
         els.aboutDialog.close();
       } else if (state.stageFullscreen) {
         setStageFullscreen(false);
@@ -1916,7 +2423,7 @@ function bindEvents() {
       return;
     }
 
-    if (isTyping || els.aboutDialog.open || !state.selectedChar) return;
+    if (isTyping || modalOpen || !state.selectedChar) return;
 
     if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
