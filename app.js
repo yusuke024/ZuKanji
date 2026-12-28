@@ -1589,7 +1589,39 @@ function bindInspectorSwipe() {
   });
 }
 
+function bindZoomPrevention() {
+  // Prevent iOS Safari pinch gestures
+  const blockGesture = (e) => e.preventDefault();
+  document.addEventListener('gesturestart', blockGesture, { passive: false });
+  document.addEventListener('gesturechange', blockGesture, { passive: false });
+  document.addEventListener('gestureend', blockGesture, { passive: false });
+
+  // Prevent multi-touch pinch zoom on touch screens
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (e.touches && e.touches.length > 1) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
+  // Prevent trackpad pinch / Ctrl+wheel zoom on desktop
+  document.addEventListener(
+    'wheel',
+    (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+}
+
 function bindEvents() {
+  bindZoomPrevention();
+
   // Keep --header-h accurate for desktop sticky inspector
   const updateHeaderHeight = () => {
     const h = Math.ceil(els.header.getBoundingClientRect().height);
