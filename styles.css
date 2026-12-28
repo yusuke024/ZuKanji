@@ -987,6 +987,32 @@ html.is-drawing textarea {
   gap: 11px;
 }
 
+.stage-toolbar-top {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.stage-fs-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.stage-fs-btn.is-active {
+  background: var(--ink-primary);
+  border-color: var(--ink-primary);
+  color: #FFFDF8;
+}
+
+.stage-fs-btn.is-active:hover:not(:disabled) {
+  background: var(--shu);
+  border-color: var(--shu);
+  color: #FFFDF8;
+}
+
 .stage-mode-tabs {
   display: inline-flex;
   align-items: center;
@@ -2154,6 +2180,157 @@ html.is-drawing textarea {
   textarea,
   .sort-select {
     font-size: 16px;
+  }
+}
+
+/* ==========================================================================
+   Full-Screen Drawing & Animation Stage
+   Works universally on iOS Safari, Android, and Desktop (CSS fixed overlay)
+   ========================================================================== */
+
+body.is-stage-fullscreen {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body.is-stage-fullscreen .inspector-backdrop {
+  display: none !important;
+}
+
+.inspector.is-stage-fullscreen {
+  position: fixed !important;
+  inset: 0 !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  max-width: none !important;
+  height: 100dvh !important;
+  max-height: none !important;
+  z-index: 80 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  transform: none !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  background: var(--bg-paper) !important;
+  overflow: hidden !important;
+}
+
+.inspector.is-stage-fullscreen .inspector-handle {
+  display: none !important;
+}
+
+.inspector.is-stage-fullscreen .inspector-topbar {
+  padding:
+    max(10px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    10px
+    max(16px, env(safe-area-inset-left));
+  background: rgba(246, 242, 234, 0.94);
+  touch-action: auto;
+}
+
+.inspector.is-stage-fullscreen .inspector-body {
+  overflow: hidden;
+  padding:
+    12px
+    max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  justify-content: center;
+  gap: 0;
+}
+
+.inspector.is-stage-fullscreen .inspector-body > :not(.stage-section) {
+  display: none !important;
+}
+
+.inspector.is-stage-fullscreen .stage-section {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  justify-content: center;
+  gap: clamp(12px, 2dvh, 20px);
+}
+
+.inspector.is-stage-fullscreen .stage-frame {
+  width: min(
+    calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)),
+    calc(100dvh - 280px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
+    680px
+  );
+  height: auto;
+  aspect-ratio: 1 / 1;
+  max-width: 100%;
+  max-height: 100%;
+  flex-shrink: 0;
+  border-radius: 24px;
+  box-shadow:
+    inset 0 0 0 8px rgba(246, 242, 234, 0.72),
+    0 12px 36px rgba(28, 25, 23, 0.08);
+}
+
+.inspector.is-stage-fullscreen.is-practice-stage .stage-frame {
+  width: min(
+    calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)),
+    calc(100dvh - 210px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
+    680px
+  );
+}
+
+.inspector.is-stage-fullscreen .stroke-svg {
+  width: 88%;
+  height: 88%;
+}
+
+.inspector.is-stage-fullscreen .stage-caption {
+  bottom: 12px;
+  font-size: 13px;
+}
+
+.inspector.is-stage-fullscreen .stroke-strip {
+  max-width: min(100%, 680px);
+  max-height: 60px;
+  overflow-y: auto;
+}
+
+@media (max-height: 560px) {
+  .inspector.is-stage-fullscreen .inspector-topbar {
+    padding-top: max(6px, env(safe-area-inset-top));
+    padding-bottom: 6px;
+  }
+
+  .inspector.is-stage-fullscreen .inspector-body {
+    padding-top: 6px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+
+  .inspector.is-stage-fullscreen .stage-section {
+    gap: 8px;
+  }
+
+  .inspector.is-stage-fullscreen .stage-frame {
+    width: min(
+      calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)),
+      calc(100dvh - 195px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
+      680px
+    );
+    border-radius: 18px;
+  }
+
+  .inspector.is-stage-fullscreen.is-practice-stage .stage-frame {
+    width: min(
+      calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)),
+      calc(100dvh - 155px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
+      680px
+    );
+  }
+
+  .inspector.is-stage-fullscreen .stroke-strip {
+    max-height: 30px;
   }
 }
 

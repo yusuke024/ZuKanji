@@ -94,6 +94,9 @@ const els = {
   stageModeTabs: document.getElementById('stage-mode-tabs'),
   btnModeAnimate: document.getElementById('btn-mode-animate'),
   btnModePractice: document.getElementById('btn-mode-practice'),
+  btnStageFullscreen: document.getElementById('btn-stage-fullscreen'),
+  iconFsEnter: document.getElementById('icon-fs-enter'),
+  iconFsExit: document.getElementById('icon-fs-exit'),
   stageFrame: document.getElementById('stage-frame'),
   strokeSvg: document.getElementById('stroke-svg'),
   ghostLayer: document.getElementById('svg-ghost-layer'),
@@ -176,6 +179,7 @@ const state = {
   isLoadingAll: false,
   selectedChar: null,
   stageMode: 'animate', // 'animate' | 'practice'
+  stageFullscreen: false,
   lockedComponentKey: null,
   currentStrokeData: null,
   strokePillEls: [],
@@ -229,6 +233,32 @@ function syncPracticeControls(info) {
   });
 }
 
+function setStageFullscreen(enabled) {
+  const next = Boolean(enabled) && Boolean(state.selectedChar);
+  state.stageFullscreen = next;
+
+  els.inspector.classList.toggle('is-stage-fullscreen', next);
+  els.inspector.classList.toggle('is-practice-stage', next && state.stageMode === 'practice');
+  document.body.classList.toggle('is-stage-fullscreen', next);
+
+  if (next) {
+    resetInspectorDragStyles();
+    els.inspectorBody.scrollTop = 0;
+  }
+
+  if (els.btnStageFullscreen) {
+    els.btnStageFullscreen.classList.toggle('is-active', next);
+    els.btnStageFullscreen.setAttribute('aria-pressed', String(next));
+    els.btnStageFullscreen.setAttribute(
+      'aria-label',
+      next ? 'Exit full screen drawing view' : 'Enter full screen drawing view'
+    );
+    els.btnStageFullscreen.title = next ? 'Exit full screen (F / Esc)' : 'Full screen (F)';
+  }
+  if (els.iconFsEnter) els.iconFsEnter.toggleAttribute('hidden', next);
+  if (els.iconFsExit) els.iconFsExit.toggleAttribute('hidden', !next);
+}
+
 function setStageMode(mode) {
   const nextMode = mode === 'practice' ? 'practice' : 'animate';
   state.stageMode = nextMode;
@@ -243,6 +273,7 @@ function setStageMode(mode) {
   els.practiceControls.hidden = !isPractice;
   els.strokeStrip.hidden = isPractice;
   els.stageFrame.classList.toggle('is-practice', isPractice);
+  els.inspector.classList.toggle('is-practice-stage', state.stageFullscreen && isPractice);
   document.body.classList.toggle('is-practice-mode', isPractice && Boolean(state.selectedChar));
 
   if (isPractice) {
@@ -855,6 +886,7 @@ function resetInspectorDragStyles() {
 function closeInspector() {
   animator.stop();
   practice.setEnabled(false);
+  setStageFullscreen(false);
   document.body.classList.remove('is-practice-mode');
   state.selectedChar = null;
   state.lockedComponentKey = null;
@@ -1394,7 +1426,8 @@ async function downloadAllForOffline() {
 }
 
 function bindInspectorSwipe() {
-  const isMobileSheetActive = () => window.innerWidth < 960 && Boolean(state.selectedChar);
+  const isMobileSheetActive = () =>
+    window.innerWidth < 960 && Boolean(state.selectedChar) && !state.stageFullscreen;
 
   let eligible = false;
   let dragging = false;
@@ -1704,6 +1737,12 @@ function bindEvents() {
     setStageMode(tab.dataset.mode);
   });
 
+  if (els.btnStageFullscreen) {
+    els.btnStageFullscreen.addEventListener('click', () => {
+      setStageFullscreen(!state.stageFullscreen);
+    });
+  }
+
   els.btnPracticeHint.addEventListener('click', () => practice.showHint());
   els.btnPracticeGuide.addEventListener('click', () => practice.toggleGuideMode());
   els.btnPracticeReset.addEventListener('click', () => practice.reset());
@@ -1785,6 +1824,8 @@ function bindEvents() {
     if (e.key === 'Escape') {
       if (els.aboutDialog.open) {
         els.aboutDialog.close();
+      } else if (state.stageFullscreen) {
+        setStageFullscreen(false);
       } else if (state.selectedChar) {
         closeInspector();
       } else if (state.pickerOpen) {
@@ -1797,7 +1838,10 @@ function bindEvents() {
 
     if (isTyping || els.aboutDialog.open || !state.selectedChar) return;
 
-    if (e.key === ' ') {
+    if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      setStageFullscreen(!state.stageFullscreen);
+    } else if (e.key === ' ') {
       e.preventDefault();
       if (state.stageMode === 'practice') {
         practice.showHint();

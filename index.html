@@ -194,10 +194,20 @@
 
       <div class="inspector-body" id="inspector-body">
         <!-- Stroke Animation & Writing Practice Stage -->
-        <section class="stage-section" aria-label="Stroke order animation and writing practice">
-          <div class="stage-mode-tabs" id="stage-mode-tabs" role="tablist" aria-label="Stage mode">
-            <button type="button" id="btn-mode-animate" class="stage-mode-tab is-active" data-mode="animate" role="tab" aria-selected="true">Animate</button>
-            <button type="button" id="btn-mode-practice" class="stage-mode-tab" data-mode="practice" role="tab" aria-selected="false">Practice</button>
+        <section class="stage-section" id="stage-section" aria-label="Stroke order animation and writing practice">
+          <div class="stage-toolbar-top">
+            <div class="stage-mode-tabs" id="stage-mode-tabs" role="tablist" aria-label="Stage mode">
+              <button type="button" id="btn-mode-animate" class="stage-mode-tab is-active" data-mode="animate" role="tab" aria-selected="true">Animate</button>
+              <button type="button" id="btn-mode-practice" class="stage-mode-tab" data-mode="practice" role="tab" aria-selected="false">Practice</button>
+            </div>
+            <button type="button" id="btn-stage-fullscreen" class="nav-btn stage-fs-btn" title="Full screen (F)" aria-label="Enter full screen drawing view" aria-pressed="false">
+              <svg id="icon-fs-enter" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M2.5 6V3.5a1 1 0 0 1 1-1H6M10 2.5h2.5a1 1 0 0 1 1 1V6M13.5 10v2.5a1 1 0 0 1-1 1H10M6 13.5H3.5a1 1 0 0 1-1-1V10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <svg id="icon-fs-exit" viewBox="0 0 16 16" fill="none" hidden aria-hidden="true">
+                <path d="M6 2.5V5a1 1 0 0 1-1 1H2.5M10 2.5V5a1 1 0 0 0 1 1h2.5M13.5 10H11a1 1 0 0 0-1 1v2.5M6 13.5V11a1 1 0 0 0-1-1H2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
           </div>
 
           <div class="stage-frame" id="stage-frame">
