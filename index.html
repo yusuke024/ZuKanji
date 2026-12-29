@@ -814,22 +814,24 @@
         </div>
       </div>
 
-      <!-- Step 3: Select Model -->
-      <div class="settings-step">
+      <!-- Step 3: Select Model (locked until vendor + API key are set) -->
+      <div class="settings-step is-disabled" id="ai-model-step">
         <div class="settings-step-head">
           <span class="step-badge">3</span>
           <label class="settings-step-title" for="ai-model-select">Choose Model</label>
-          <button type="button" id="btn-ai-fetch-models" class="picker-link-btn scan-inline-btn settings-step-action">Fetch live models</button>
+          <button type="button" id="btn-ai-fetch-models" class="picker-link-btn scan-inline-btn settings-step-action" disabled>Refresh models</button>
         </div>
 
-        <select id="ai-model-select" class="scan-input settings-select" aria-label="Select AI model"></select>
+        <select id="ai-model-select" class="scan-input settings-select" aria-label="Select AI model" disabled>
+          <option value="">Enter API key above to load models…</option>
+        </select>
 
         <input
           type="text"
           id="ai-model-custom"
           class="scan-input settings-sub-field"
           hidden
-          placeholder="Enter exact model ID (e.g. gemini-2.5-flash)"
+          placeholder="Enter exact model ID"
           autocomplete="off"
           autocapitalize="off"
           spellcheck="false"

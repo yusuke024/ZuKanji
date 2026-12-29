@@ -11,6 +11,7 @@ import {
   prepareImageForVision,
   extractKanjiFromImage,
   fetchProviderModels,
+  pickDefaultFetchedModel,
 } from './js/llm.js';
 import {
   loadKanjiLists,
@@ -243,6 +244,7 @@ const els = {
   aiGuideHeading: document.getElementById('ai-guide-heading'),
   aiGuideLink: document.getElementById('ai-guide-link'),
   aiGuideSteps: document.getElementById('ai-guide-steps'),
+  aiModelStep: document.getElementById('ai-model-step'),
   aiModelSelect: document.getElementById('ai-model-select'),
   aiModelCustom: document.getElementById('ai-model-custom'),
   btnAiFetchModels: document.getElementById('btn-ai-fetch-models'),
@@ -318,6 +320,11 @@ const state = {
   scanResult: null,
   scanAbortController: null,
   fetchedModelsByProvider: {},
+  fetchedModelsKeyByProvider: {},
+  failedModelsKeyByProvider: {},
+  aiModelsLoading: false,
+  aiModelsFetchTimer: null,
+  aiModelsAbortController: null,
 
   filtered: [],
   renderedCount: 0,
@@ -2100,16 +2107,98 @@ function renderVendorGuide(providerId) {
   }
 }
 
+function getProviderCredKey(providerState) {
+  return `${providerState.providerId}|${providerState.baseUrl}|${providerState.apiKey}|${providerState.customLocalNoKey ? '1' : '0'}`;
+}
+
+function cancelPendingModelFetch() {
+  if (state.aiModelsFetchTimer) {
+    clearTimeout(state.aiModelsFetchTimer);
+    state.aiModelsFetchTimer = null;
+  }
+  if (state.aiModelsAbortController) {
+    state.aiModelsAbortController.abort();
+    state.aiModelsAbortController = null;
+  }
+  state.aiModelsLoading = false;
+}
+
+function scheduleAutoFetchAiModels({ immediate = false } = {}) {
+  const ps = getActiveProviderState(state.aiConfig);
+  if (!ps.hasAuth) {
+    cancelPendingModelFetch();
+    return;
+  }
+  const credKey = getProviderCredKey(ps);
+  if (state.fetchedModelsKeyByProvider[ps.providerId] === credKey) {
+    return;
+  }
+  if (state.aiModelsFetchTimer) {
+    clearTimeout(state.aiModelsFetchTimer);
+    state.aiModelsFetchTimer = null;
+  }
+  if (immediate) {
+    handleFetchAiModels({ force: false });
+    return;
+  }
+  state.aiModelsFetchTimer = setTimeout(() => {
+    state.aiModelsFetchTimer = null;
+    handleFetchAiModels({ force: false });
+  }, 450);
+}
+
 function renderAiModelSelect(providerId) {
   if (!els.aiModelSelect) return;
-  const spec = PROVIDERS[providerId] || PROVIDERS.gemini;
-  const currentModel = (state.aiConfig.models?.[providerId] || spec.defaultModel).trim();
-  const fetched = state.fetchedModelsByProvider[providerId] || [];
-  const combined = Array.from(new Set([...spec.presets, ...fetched]));
+  const ps = getActiveProviderState(state.aiConfig);
+  const spec = ps.spec;
+  const currentModel = ps.model;
+  const credKey = getProviderCredKey(ps);
 
-  const inList = combined.includes(currentModel);
+  // Locked until vendor + credentials are provided
+  if (!ps.hasAuth) {
+    if (els.aiModelStep) els.aiModelStep.classList.add('is-disabled');
+    els.aiModelSelect.disabled = true;
+    const lockedMsg = providerId === 'custom'
+      ? 'Set Base URL and key above to load models…'
+      : 'Enter API key above to load models…';
+    els.aiModelSelect.innerHTML = `<option value="">${escapeHtml(lockedMsg)}</option>`;
+    els.aiModelSelect.value = '';
+    if (els.aiModelCustom) els.aiModelCustom.hidden = true;
+    if (els.btnAiFetchModels) {
+      els.btnAiFetchModels.disabled = true;
+      els.btnAiFetchModels.textContent = 'Refresh models';
+    }
+    return;
+  }
+
+  if (els.aiModelStep) els.aiModelStep.classList.remove('is-disabled');
+
+  if (state.aiModelsLoading) {
+    els.aiModelSelect.disabled = true;
+    els.aiModelSelect.innerHTML = `<option value="">Fetching models from ${escapeHtml(spec.label)}…</option>`;
+    els.aiModelSelect.value = '';
+    if (els.aiModelCustom) els.aiModelCustom.hidden = true;
+    if (els.btnAiFetchModels) {
+      els.btnAiFetchModels.disabled = true;
+      els.btnAiFetchModels.textContent = 'Fetching…';
+    }
+    return;
+  }
+
+  const hasFetchedForCreds = state.fetchedModelsKeyByProvider[providerId] === credKey;
+  const failedForCreds = state.failedModelsKeyByProvider[providerId] === credKey;
+  const fetched = hasFetchedForCreds ? (state.fetchedModelsByProvider[providerId] || []) : [];
+
+  if (els.btnAiFetchModels) {
+    els.btnAiFetchModels.disabled = false;
+    els.btnAiFetchModels.textContent = failedForCreds ? 'Retry fetch' : 'Refresh models';
+  }
+
+  const inList = fetched.includes(currentModel);
+  const needsPlaceholder = !currentModel && !state.aiCustomModelMode;
   const optionsHtml = [
-    ...combined.map(
+    ...(needsPlaceholder ? ['<option value="">Select a model…</option>'] : []),
+    ...fetched.map(
       (id) => `<option value="${escapeHtml(id)}">${escapeHtml(id)}</option>`
     ),
     ...(currentModel && !inList && !state.aiCustomModelMode
@@ -2118,6 +2207,7 @@ function renderAiModelSelect(providerId) {
     `<option value="${CUSTOM_MODEL_OPTION}">Custom model ID…</option>`,
   ].join('');
 
+  els.aiModelSelect.disabled = false;
   els.aiModelSelect.innerHTML = optionsHtml;
 
   if (state.aiCustomModelMode) {
@@ -2127,10 +2217,10 @@ function renderAiModelSelect(providerId) {
       if (document.activeElement !== els.aiModelCustom) {
         els.aiModelCustom.value = currentModel;
       }
-      els.aiModelCustom.placeholder = `e.g. ${spec.defaultModel}`;
+      els.aiModelCustom.placeholder = 'Enter exact model ID';
     }
   } else {
-    els.aiModelSelect.value = currentModel || spec.defaultModel;
+    els.aiModelSelect.value = currentModel || '';
     if (els.aiModelCustom) {
       els.aiModelCustom.hidden = true;
     }
@@ -2145,6 +2235,7 @@ function syncAiSettingsUI() {
     model,
     baseUrl,
     customLocalNoKey,
+    hasAuth,
     isReady,
     hasAnySavedKey,
   } = getActiveProviderState(state.aiConfig);
@@ -2188,12 +2279,25 @@ function syncAiSettingsUI() {
     els.aiSettingsDot.classList.toggle('is-ready', isReady);
   }
   if (els.aiSettingsTitle) {
-    els.aiSettingsTitle.textContent = isReady ? 'AI features active' : 'AI features are hidden';
+    if (isReady) {
+      els.aiSettingsTitle.textContent = 'AI features active';
+    } else if (hasAuth) {
+      els.aiSettingsTitle.textContent = state.aiModelsLoading ? 'Loading models…' : 'Select a model';
+    } else {
+      els.aiSettingsTitle.textContent = 'AI features are hidden';
+    }
   }
   if (els.aiSettingsSubtitle) {
-    els.aiSettingsSubtitle.textContent = isReady
-      ? `${spec.shortLabel} · ${model}`
-      : 'Add an API key below to unlock AI buttons like Image Kanji Extraction.';
+    if (isReady) {
+      els.aiSettingsSubtitle.textContent = `${spec.shortLabel} · ${model}`;
+    } else if (hasAuth) {
+      els.aiSettingsSubtitle.textContent = state.aiModelsLoading
+        ? `Fetching available models from ${spec.label}…`
+        : 'Choose a model below to unlock AI buttons.';
+    } else {
+      els.aiSettingsSubtitle.textContent =
+        'Add an API key below to unlock AI buttons like Image Kanji Extraction.';
+    }
   }
   if (els.btnAiRemoveKey) {
     els.btnAiRemoveKey.hidden = !hasAnySavedKey;
@@ -2204,9 +2308,13 @@ function syncAiSettingsUI() {
     els.scanStatusDot.classList.toggle('is-ready', isReady);
   }
   if (els.scanModelSummary) {
-    els.scanModelSummary.textContent = isReady
-      ? `${spec.shortLabel} · ${model}`
-      : `${spec.shortLabel} · Add API key in Settings`;
+    if (isReady) {
+      els.scanModelSummary.textContent = `${spec.shortLabel} · ${model}`;
+    } else if (hasAuth) {
+      els.scanModelSummary.textContent = `${spec.shortLabel} · Choose a model in Settings`;
+    } else {
+      els.scanModelSummary.textContent = `${spec.shortLabel} · Add API key in Settings`;
+    }
   }
 
   syncAiFeatureVisibility();
@@ -2219,6 +2327,10 @@ function openSettingsDialog() {
   if (typeof els.settingsDialog?.showModal === 'function') {
     els.settingsDialog.showModal();
   }
+  const ps = getActiveProviderState(state.aiConfig);
+  if (ps.hasAuth && state.fetchedModelsKeyByProvider[ps.providerId] !== getProviderCredKey(ps)) {
+    scheduleAutoFetchAiModels({ immediate: true });
+  }
 }
 
 function closeSettingsDialog() {
@@ -2228,8 +2340,12 @@ function closeSettingsDialog() {
 }
 
 function handleRemoveAiKeys() {
+  cancelPendingModelFetch();
   state.aiConfig = clearAllApiKeys(state.aiConfig);
   state.aiCustomModelMode = false;
+  state.fetchedModelsByProvider = {};
+  state.fetchedModelsKeyByProvider = {};
+  state.failedModelsKeyByProvider = {};
   if (els.aiApiKey) {
     els.aiApiKey.value = '';
     els.aiApiKey.type = 'password';
@@ -2241,28 +2357,62 @@ function handleRemoveAiKeys() {
   syncAiSettingsUI();
 }
 
-async function handleFetchAiModels() {
-  const { providerId, spec } = getActiveProviderState(state.aiConfig);
-  els.btnAiFetchModels.disabled = true;
-  els.btnAiFetchModels.textContent = 'Fetching…';
-  setAiSettingsStatus(`Loading models from ${spec.label}…`);
+async function handleFetchAiModels({ force = false } = {}) {
+  const ps = getActiveProviderState(state.aiConfig);
+  if (!ps.hasAuth) {
+    syncAiSettingsUI();
+    return;
+  }
+
+  const credKey = getProviderCredKey(ps);
+  if (!force && state.fetchedModelsKeyByProvider[ps.providerId] === credKey) {
+    syncAiSettingsUI();
+    return;
+  }
+
+  cancelPendingModelFetch();
+  const controller = new AbortController();
+  state.aiModelsAbortController = controller;
+  state.aiModelsLoading = true;
+  syncAiSettingsUI();
+  setAiSettingsStatus(`Loading models from ${ps.spec.label}…`);
 
   try {
-    const models = await fetchProviderModels(state.aiConfig);
-    state.fetchedModelsByProvider[providerId] = models;
-    state.aiCustomModelMode = false;
-    renderAiModelSelect(providerId);
+    const models = await fetchProviderModels(state.aiConfig, { signal: controller.signal });
+    if (controller.signal.aborted) return;
+
+    state.fetchedModelsByProvider[ps.providerId] = models;
+    state.fetchedModelsKeyByProvider[ps.providerId] = credKey;
+    delete state.failedModelsKeyByProvider[ps.providerId];
+    state.aiModelsLoading = false;
+
+    // Auto-select a sensible model from the fetched list if none is chosen (or previous isn't available)
+    const currentModel = (state.aiConfig.models?.[ps.providerId] || '').trim();
+    if (models.length > 0 && !state.aiCustomModelMode && (!currentModel || !models.includes(currentModel))) {
+      const picked = pickDefaultFetchedModel(ps.providerId, models);
+      if (picked) {
+        state.aiConfig.models[ps.providerId] = picked;
+        saveAiConfig(state.aiConfig);
+      }
+    }
+
+    syncAiSettingsUI();
     setAiSettingsStatus(
       models.length
-        ? `Loaded ${models.length} live models from ${spec.label}. Pick one from the dropdown above.`
-        : `No models returned by ${spec.label}. Choose "Custom model ID…" to type any ID.`,
+        ? `Loaded ${models.length} models from ${ps.spec.label}.`
+        : `No models returned by ${ps.spec.label}. Choose "Custom model ID…" to type a model ID.`,
       models.length ? 'ok' : ''
     );
   } catch (err) {
-    setAiSettingsStatus(err?.message || `Could not fetch models from ${spec.label}.`, 'error');
+    if (err?.name === 'AbortError') return;
+    state.aiModelsLoading = false;
+    state.failedModelsKeyByProvider[ps.providerId] = credKey;
+    syncAiSettingsUI();
+    setAiSettingsStatus(err?.message || `Could not fetch models from ${ps.spec.label}.`, 'error');
   } finally {
-    els.btnAiFetchModels.disabled = false;
-    els.btnAiFetchModels.textContent = 'Fetch live models';
+    if (state.aiModelsAbortController === controller) {
+      state.aiModelsAbortController = null;
+    }
   }
 }
 
@@ -3303,31 +3453,78 @@ function bindEvents() {
     els.aiVendorGrid?.addEventListener('click', (e) => {
       const card = e.target.closest('.vendor-card');
       if (!card) return;
+      cancelPendingModelFetch();
       state.aiConfig.provider = card.dataset.vendor;
       state.aiCustomModelMode = false;
       saveAiConfig(state.aiConfig);
       setAiSettingsStatus('');
       syncAiSettingsUI();
+      if (getActiveProviderState(state.aiConfig).hasAuth) {
+        scheduleAutoFetchAiModels({ immediate: true });
+      }
     });
 
     els.aiBaseUrl?.addEventListener('input', () => {
       state.aiConfig.customBaseUrl = els.aiBaseUrl.value.trim();
+      delete state.fetchedModelsByProvider.custom;
+      delete state.fetchedModelsKeyByProvider.custom;
+      delete state.failedModelsKeyByProvider.custom;
+      if (!getActiveProviderState(state.aiConfig).hasAuth) {
+        cancelPendingModelFetch();
+        state.aiConfig.models.custom = '';
+        state.aiCustomModelMode = false;
+      }
       saveAiConfig(state.aiConfig);
+      setAiSettingsStatus('');
       syncAiSettingsUI();
+      if (getActiveProviderState(state.aiConfig).hasAuth) {
+        scheduleAutoFetchAiModels({ immediate: false });
+      }
     });
 
     els.aiCustomNoKey?.addEventListener('change', () => {
       state.aiConfig.customLocalNoKey = els.aiCustomNoKey.checked;
+      delete state.fetchedModelsKeyByProvider.custom;
+      delete state.failedModelsKeyByProvider.custom;
+      if (!getActiveProviderState(state.aiConfig).hasAuth) {
+        cancelPendingModelFetch();
+        state.aiConfig.models.custom = '';
+        state.aiCustomModelMode = false;
+      }
       saveAiConfig(state.aiConfig);
+      setAiSettingsStatus('');
       syncAiSettingsUI();
+      if (getActiveProviderState(state.aiConfig).hasAuth) {
+        scheduleAutoFetchAiModels({ immediate: true });
+      }
     });
 
     els.aiApiKey?.addEventListener('input', () => {
       const p = state.aiConfig.provider;
       state.aiConfig.apiKeys[p] = els.aiApiKey.value.trim();
+      delete state.fetchedModelsKeyByProvider[p];
+      delete state.failedModelsKeyByProvider[p];
+      const ps = getActiveProviderState(state.aiConfig);
+      if (!ps.hasAuth) {
+        cancelPendingModelFetch();
+        state.aiConfig.models[p] = '';
+        delete state.fetchedModelsByProvider[p];
+        state.aiCustomModelMode = false;
+      }
       saveAiConfig(state.aiConfig);
       setAiSettingsStatus('');
       syncAiSettingsUI();
+      if (ps.hasAuth) {
+        scheduleAutoFetchAiModels({ immediate: false });
+      }
+    });
+
+    els.aiApiKey?.addEventListener('paste', () => {
+      setTimeout(() => {
+        if (getActiveProviderState(state.aiConfig).hasAuth) {
+          scheduleAutoFetchAiModels({ immediate: true });
+        }
+      }, 0);
     });
 
     els.btnAiToggleKey?.addEventListener('click', () => {
@@ -3361,7 +3558,7 @@ function bindEvents() {
       syncAiSettingsUI();
     });
 
-    els.btnAiFetchModels?.addEventListener('click', handleFetchAiModels);
+    els.btnAiFetchModels?.addEventListener('click', () => handleFetchAiModels({ force: true }));
 
     els.btnSettingsTryScan?.addEventListener('click', () => {
       closeSettingsDialog();

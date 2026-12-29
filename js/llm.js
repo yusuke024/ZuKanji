@@ -105,10 +105,10 @@ function createDefaultConfig() {
       custom: '',
     },
     models: {
-      gemini: PROVIDERS.gemini.defaultModel,
-      openai: PROVIDERS.openai.defaultModel,
-      anthropic: PROVIDERS.anthropic.defaultModel,
-      custom: PROVIDERS.custom.defaultModel,
+      gemini: '',
+      openai: '',
+      anthropic: '',
+      custom: '',
     },
     customBaseUrl: PROVIDERS.custom.defaultBaseUrl,
     customLocalNoKey: false,
@@ -122,14 +122,29 @@ export function loadAiConfig() {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     const provider = PROVIDERS[parsed.provider] ? parsed.provider : defaults.provider;
+    const apiKeys = { ...defaults.apiKeys, ...(parsed.apiKeys || {}) };
+    const customBaseUrl = typeof parsed.customBaseUrl === 'string' && parsed.customBaseUrl.trim()
+      ? parsed.customBaseUrl.trim()
+      : defaults.customBaseUrl;
+    const customLocalNoKey = Boolean(parsed.customLocalNoKey);
+    const rawModels = { ...defaults.models, ...(parsed.models || {}) };
+
+    // Do not retain a preset/stale model for providers that have no credentials configured
+    const models = {};
+    for (const id of Object.keys(PROVIDERS)) {
+      const hasKey = Boolean(String(apiKeys[id] || '').trim());
+      const authed = id === 'custom'
+        ? Boolean(customBaseUrl) && (hasKey || customLocalNoKey)
+        : hasKey;
+      models[id] = authed ? String(rawModels[id] || '').trim() : '';
+    }
+
     return {
       provider,
-      apiKeys: { ...defaults.apiKeys, ...(parsed.apiKeys || {}) },
-      models: { ...defaults.models, ...(parsed.models || {}) },
-      customBaseUrl: typeof parsed.customBaseUrl === 'string' && parsed.customBaseUrl.trim()
-        ? parsed.customBaseUrl.trim()
-        : defaults.customBaseUrl,
-      customLocalNoKey: Boolean(parsed.customLocalNoKey),
+      apiKeys,
+      models,
+      customBaseUrl,
+      customLocalNoKey,
     };
   } catch {
     return defaults;
@@ -162,6 +177,12 @@ export function clearAllApiKeys(config) {
       anthropic: '',
       custom: '',
     },
+    models: {
+      gemini: '',
+      openai: '',
+      anthropic: '',
+      custom: '',
+    },
     customLocalNoKey: false,
   };
   saveAiConfig(next);
@@ -172,7 +193,7 @@ export function getActiveProviderState(config) {
   const providerId = PROVIDERS[config?.provider] ? config.provider : 'gemini';
   const spec = PROVIDERS[providerId];
   const apiKey = (config?.apiKeys?.[providerId] || '').trim();
-  const model = (config?.models?.[providerId] || spec.defaultModel).trim();
+  const model = (config?.models?.[providerId] || '').trim();
   const baseUrl = (config?.customBaseUrl || PROVIDERS.custom.defaultBaseUrl).trim().replace(/\/+$/, '');
   const customLocalNoKey = Boolean(config?.customLocalNoKey);
   const hasAuth = providerId === 'custom'
@@ -185,6 +206,42 @@ export function getActiveProviderState(config) {
 
 export function isAiConfigured(config) {
   return getActiveProviderState(config).isReady;
+}
+
+/**
+ * Pick a sensible vision-capable default model strictly from the live fetched list.
+ */
+export function pickDefaultFetchedModel(providerId, fetchedModels) {
+  if (!Array.isArray(fetchedModels) || fetchedModels.length === 0) return '';
+  const spec = PROVIDERS[providerId];
+  const preferred = spec?.presets || [];
+
+  // 1. Exact match against preferred vision models
+  for (const pref of preferred) {
+    if (fetchedModels.includes(pref)) return pref;
+  }
+
+  // 2. Prefix match (e.g. dated Claude/OpenAI snapshots or Gemini preview tags)
+  for (const pref of preferred) {
+    const match = fetchedModels.find((id) => id.startsWith(pref));
+    if (match) return match;
+  }
+
+  // 3. Provider-specific vision heuristic
+  if (providerId === 'gemini') {
+    const flash = fetchedModels.find((id) => /^gemini-.*flash/i.test(id) && !/tts|audio|image-gen|embedding/i.test(id));
+    if (flash) return flash;
+    const gem = fetchedModels.find((id) => /^gemini-/i.test(id) && !/embedding/i.test(id));
+    if (gem) return gem;
+  } else if (providerId === 'openai') {
+    const gpt = fetchedModels.find((id) => /^gpt-(4\.1|4o|5)/i.test(id));
+    if (gpt) return gpt;
+  } else if (providerId === 'anthropic') {
+    const sonnet = fetchedModels.find((id) => /claude.*sonnet/i.test(id));
+    if (sonnet) return sonnet;
+  }
+
+  return fetchedModels[0];
 }
 
 /**
