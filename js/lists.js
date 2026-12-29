@@ -147,3 +147,41 @@ export function removeKanjiFromList(lists, listId, charToRemove) {
 export function getListsContainingChar(lists, char) {
   return lists.filter((list) => list.chars.includes(char));
 }
+
+const BOOKMARKS_STORAGE_KEY = 'zukanji_bookmarks_v1';
+const LEARNED_STORAGE_KEY = 'zukanji_learned_v1';
+
+function loadCharSet(storageKey) {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return new Set(sanitizeChars(parsed));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveCharSet(storageKey, charSet) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(Array.from(charSet)));
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+}
+
+export function loadBookmarkedKanji() {
+  return loadCharSet(BOOKMARKS_STORAGE_KEY);
+}
+
+export function saveBookmarkedKanji(charSet) {
+  saveCharSet(BOOKMARKS_STORAGE_KEY, charSet);
+}
+
+export function loadLearnedKanji() {
+  return loadCharSet(LEARNED_STORAGE_KEY);
+}
+
+export function saveLearnedKanji(charSet) {
+  saveCharSet(LEARNED_STORAGE_KEY, charSet);
+}

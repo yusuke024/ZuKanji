@@ -22,7 +22,14 @@ import {
   addKanjiToList,
   removeKanjiFromList,
   getListsContainingChar,
+  loadBookmarkedKanji,
+  saveBookmarkedKanji,
+  loadLearnedKanji,
+  saveLearnedKanji,
 } from './js/lists.js';
+
+const TILE_BOOKMARK_ICON_HTML =
+  '<span class="tile-bookmark-icon" aria-hidden="true"><svg viewBox="0 0 12 15" fill="none"><path d="M1 0.5h10v13.2L6 10.4 1 13.7V0.5Z" fill="currentColor" stroke="var(--ink-border)" stroke-width="1"/></svg></span>';
 
 /**
  * Standard KRADFILE EUC-JP stand-in glyphs mapped to recognizable radical glyphs
@@ -86,6 +93,10 @@ const els = {
   gradeFilters: document.getElementById('grade-filters'),
   btnComponentPicker: document.getElementById('btn-component-picker'),
   componentPickerBadge: document.getElementById('component-picker-badge'),
+  btnFilterBookmarked: document.getElementById('btn-filter-bookmarked'),
+  filterBookmarkedBadge: document.getElementById('filter-bookmarked-badge'),
+  btnFilterLearned: document.getElementById('btn-filter-learned'),
+  filterLearnedBadge: document.getElementById('filter-learned-badge'),
   activeComponentChips: document.getElementById('active-component-chips'),
   componentPicker: document.getElementById('component-picker'),
   pickerStrokeTabs: document.getElementById('picker-stroke-tabs'),
@@ -150,6 +161,10 @@ const els = {
   inspectorBadges: document.getElementById('inspector-badges'),
   btnPrevKanji: document.getElementById('btn-prev-kanji'),
   btnNextKanji: document.getElementById('btn-next-kanji'),
+  btnInspectorLearned: document.getElementById('btn-inspector-learned'),
+  inspectorLearnedLabel: document.getElementById('inspector-learned-label'),
+  btnInspectorBookmark: document.getElementById('btn-inspector-bookmark'),
+  inspectorBookmarkLabel: document.getElementById('inspector-bookmark-label'),
   btnInspectorLists: document.getElementById('btn-inspector-lists'),
   inspectorListCount: document.getElementById('inspector-list-count'),
   inspectorListsPopover: document.getElementById('inspector-lists-popover'),
@@ -301,11 +316,15 @@ const state = {
 
   activeSection: 'browse', // 'browse' | 'lists'
   kanjiLists: loadKanjiLists(),
+  bookmarkedKanji: loadBookmarkedKanji(),
+  learnedKanji: loadLearnedKanji(),
   activeListId: null,
   listEditMode: false,
   inspectorListsOpen: false,
 
   gradeFilter: 'all',
+  filterBookmarked: false,
+  filterLearned: false,
   selectedComponents: [], // [{ glyph, display }]
   scannedKanji: [],       // unique kanji chars extracted from uploaded image (grid filter)
   pickerOpen: false,
@@ -752,6 +771,8 @@ function updateResultCountLabel() {
   const unloaded = getUnloadedChunksForCurrentView();
   const isUnfilteredAll =
     state.gradeFilter === 'all' &&
+    !state.filterBookmarked &&
+    !state.filterLearned &&
     !state.searchQuery.trim() &&
     state.selectedComponents.length === 0 &&
     state.scannedKanji.length === 0 &&
@@ -788,6 +809,14 @@ function applyFiltersAndSort({ preserveScroll = false } = {}) {
 
   const matched = state.allKanji.filter((item) => {
     if (grade !== 'all' && String(item.g) !== grade) {
+      return false;
+    }
+
+    if (state.filterBookmarked && !state.bookmarkedKanji.has(item.k)) {
+      return false;
+    }
+
+    if (state.filterLearned && !state.learnedKanji.has(item.k)) {
       return false;
     }
 
@@ -833,6 +862,8 @@ function applyFiltersAndSort({ preserveScroll = false } = {}) {
     preserveScroll &&
     state.sortBy === 'grade' &&
     !q &&
+    !state.filterBookmarked &&
+    !state.filterLearned &&
     comps.length === 0 &&
     scanned.length === 0 &&
     state.renderedCount > 0 &&
@@ -863,15 +894,22 @@ function createTileElement(item) {
   btn.className = 'kanji-tile';
   btn.setAttribute('role', 'listitem');
   btn.dataset.kanji = item.k;
+
+  const isLearned = state.learnedKanji.has(item.k);
+  const isBookmarked = state.bookmarkedKanji.has(item.k);
+  if (isLearned) btn.classList.add('is-learned');
+  if (isBookmarked) btn.classList.add('is-bookmarked');
   if (item.k === state.selectedChar) {
     btn.classList.add('is-selected');
     btn.setAttribute('aria-current', 'true');
   }
 
   const primaryMeaning = item.m[0] || '';
-  btn.setAttribute('aria-label', `${item.k}, ${primaryMeaning}, ${item.s} strokes`);
+  const statusSuffix = `${isLearned ? ', learned' : ''}${isBookmarked ? ', bookmarked' : ''}`;
+  btn.setAttribute('aria-label', `${item.k}, ${primaryMeaning}, ${item.s} strokes${statusSuffix}`);
 
   btn.innerHTML = `
+    ${isBookmarked ? TILE_BOOKMARK_ICON_HTML : ''}
     <span class="tile-meta">
       <span class="tile-grade">${formatGradeShort(item.g)}</span>
       <span class="tile-strokes">${item.s}</span>
@@ -947,6 +985,7 @@ async function selectKanji(char, { updateHash = true } = {}) {
   }
 
   renderKanjiDetails(item);
+  syncInspectorStatusButtons();
   syncInspectorListsButton();
   if (state.inspectorListsOpen) {
     renderInspectorListsPopover();
@@ -1578,6 +1617,8 @@ function clearComponentFilters() {
 
 function resetAllFilters() {
   state.gradeFilter = 'all';
+  state.filterBookmarked = false;
+  state.filterLearned = false;
   state.selectedComponents = [];
   state.scannedKanji = [];
   state.searchQuery = '';
@@ -1591,6 +1632,7 @@ function resetAllFilters() {
     pill.setAttribute('aria-selected', String(active));
   });
 
+  syncStatusFilterPills();
   renderActiveComponentChips();
   applyFiltersAndSort();
 }
@@ -1832,6 +1874,10 @@ function createListTileElement(char) {
   const item = state.kanjiMap.get(char);
   const tile = document.createElement('div');
   tile.className = 'kanji-tile list-kanji-tile';
+  const isLearned = state.learnedKanji.has(char);
+  const isBookmarked = state.bookmarkedKanji.has(char);
+  if (isLearned) tile.classList.add('is-learned');
+  if (isBookmarked) tile.classList.add('is-bookmarked');
   if (state.selectedChar === char) {
     tile.classList.add('is-selected');
     tile.setAttribute('aria-current', 'true');
@@ -1844,10 +1890,12 @@ function createListTileElement(char) {
   const gradeLabel = item ? formatGradeShort(item.g) : '';
   const strokes = item?.s ?? '';
   if (item) {
-    tile.setAttribute('aria-label', `${char}, ${meaning}, ${strokes} strokes`);
+    const statusSuffix = `${isLearned ? ', learned' : ''}${isBookmarked ? ', bookmarked' : ''}`;
+    tile.setAttribute('aria-label', `${char}, ${meaning}, ${strokes} strokes${statusSuffix}`);
   }
 
   tile.innerHTML = `
+    ${isBookmarked ? TILE_BOOKMARK_ICON_HTML : ''}
     <span class="tile-meta-top">
       <span class="tile-grade">${gradeLabel}</span>
       <span class="tile-strokes">${strokes}</span>
@@ -2000,6 +2048,106 @@ function handleDeleteListClick(listId, triggerBtn) {
 }
 
 /* Inspector Save-to-List Popover */
+function syncStatusFilterPills() {
+  const bookmarkCount = state.bookmarkedKanji.size;
+  const learnedCount = state.learnedKanji.size;
+
+  if (els.btnFilterBookmarked) {
+    els.btnFilterBookmarked.classList.toggle('is-active', state.filterBookmarked);
+    els.btnFilterBookmarked.setAttribute('aria-pressed', String(state.filterBookmarked));
+  }
+  if (els.filterBookmarkedBadge) {
+    els.filterBookmarkedBadge.hidden = bookmarkCount === 0;
+    els.filterBookmarkedBadge.textContent = String(bookmarkCount);
+  }
+
+  if (els.btnFilterLearned) {
+    els.btnFilterLearned.classList.toggle('is-active', state.filterLearned);
+    els.btnFilterLearned.setAttribute('aria-pressed', String(state.filterLearned));
+  }
+  if (els.filterLearnedBadge) {
+    els.filterLearnedBadge.hidden = learnedCount === 0;
+    els.filterLearnedBadge.textContent = String(learnedCount);
+  }
+}
+
+function syncInspectorStatusButtons() {
+  const char = state.selectedChar;
+  const isLearned = Boolean(char && state.learnedKanji.has(char));
+  const isBookmarked = Boolean(char && state.bookmarkedKanji.has(char));
+
+  if (els.btnInspectorLearned) {
+    els.btnInspectorLearned.classList.toggle('is-active', isLearned);
+    els.btnInspectorLearned.setAttribute('aria-pressed', String(isLearned));
+  }
+  if (els.inspectorLearnedLabel) {
+    els.inspectorLearnedLabel.textContent = isLearned ? 'Learned' : 'Mark Learned';
+  }
+
+  if (els.btnInspectorBookmark) {
+    els.btnInspectorBookmark.classList.toggle('is-active', isBookmarked);
+    els.btnInspectorBookmark.setAttribute('aria-pressed', String(isBookmarked));
+  }
+  if (els.inspectorBookmarkLabel) {
+    els.inspectorBookmarkLabel.textContent = isBookmarked ? 'Bookmarked' : 'Bookmark';
+  }
+}
+
+function syncTilesForChar(char) {
+  if (!char) return;
+  const isLearned = state.learnedKanji.has(char);
+  const isBookmarked = state.bookmarkedKanji.has(char);
+  const item = state.kanjiMap.get(char);
+  const statusSuffix = `${isLearned ? ', learned' : ''}${isBookmarked ? ', bookmarked' : ''}`;
+
+  document.querySelectorAll(`.kanji-tile[data-kanji="${CSS.escape(char)}"]`).forEach((tile) => {
+    tile.classList.toggle('is-learned', isLearned);
+    tile.classList.toggle('is-bookmarked', isBookmarked);
+    const existingIcon = tile.querySelector('.tile-bookmark-icon');
+    if (isBookmarked && !existingIcon) {
+      tile.insertAdjacentHTML('afterbegin', TILE_BOOKMARK_ICON_HTML);
+    } else if (!isBookmarked && existingIcon) {
+      existingIcon.remove();
+    }
+    if (item) {
+      const primaryMeaning = item.m?.[0] || '';
+      tile.setAttribute('aria-label', `${char}, ${primaryMeaning}, ${item.s} strokes${statusSuffix}`);
+    }
+  });
+}
+
+function toggleKanjiLearned(char) {
+  if (!char) return;
+  if (state.learnedKanji.has(char)) {
+    state.learnedKanji.delete(char);
+  } else {
+    state.learnedKanji.add(char);
+  }
+  saveLearnedKanji(state.learnedKanji);
+  syncInspectorStatusButtons();
+  syncStatusFilterPills();
+  syncTilesForChar(char);
+  if (state.filterLearned) {
+    applyFiltersAndSort({ preserveScroll: true });
+  }
+}
+
+function toggleKanjiBookmarked(char) {
+  if (!char) return;
+  if (state.bookmarkedKanji.has(char)) {
+    state.bookmarkedKanji.delete(char);
+  } else {
+    state.bookmarkedKanji.add(char);
+  }
+  saveBookmarkedKanji(state.bookmarkedKanji);
+  syncInspectorStatusButtons();
+  syncStatusFilterPills();
+  syncTilesForChar(char);
+  if (state.filterBookmarked) {
+    applyFiltersAndSort({ preserveScroll: true });
+  }
+}
+
 function syncInspectorListsButton() {
   if (!els.btnInspectorLists) return;
   const char = state.selectedChar;
@@ -3297,6 +3445,27 @@ function bindEvents() {
 
   els.btnResetEmpty.addEventListener('click', resetAllFilters);
 
+  // Bookmarked & Learned quick filter pills
+  els.btnFilterBookmarked?.addEventListener('click', async () => {
+    state.filterBookmarked = !state.filterBookmarked;
+    syncStatusFilterPills();
+    applyFiltersAndSort();
+    if (state.filterBookmarked && state.bookmarkedKanji.size > 0) {
+      await ensureAllChunksLoaded(() => applyFiltersAndSort());
+      applyFiltersAndSort();
+    }
+  });
+
+  els.btnFilterLearned?.addEventListener('click', async () => {
+    state.filterLearned = !state.filterLearned;
+    syncStatusFilterPills();
+    applyFiltersAndSort();
+    if (state.filterLearned && state.learnedKanji.size > 0) {
+      await ensureAllChunksLoaded(() => applyFiltersAndSort());
+      applyFiltersAndSort();
+    }
+  });
+
   els.sortSelect.addEventListener('change', async () => {
     state.sortBy = els.sortSelect.value;
     applyFiltersAndSort();
@@ -3318,6 +3487,8 @@ function bindEvents() {
   els.inspectorBackdrop.addEventListener('click', closeInspector);
   els.btnPrevKanji.addEventListener('click', () => stepKanji(-1));
   els.btnNextKanji.addEventListener('click', () => stepKanji(1));
+  els.btnInspectorLearned?.addEventListener('click', () => toggleKanjiLearned(state.selectedChar));
+  els.btnInspectorBookmark?.addEventListener('click', () => toggleKanjiBookmarked(state.selectedChar));
   bindInspectorSwipe();
 
   // Inspector Save-to-List popover
@@ -3749,6 +3920,12 @@ function bindEvents() {
     if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       setStageFullscreen(!state.stageFullscreen);
+    } else if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      toggleKanjiLearned(state.selectedChar);
+    } else if ((e.key === 'b' || e.key === 'B') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      toggleKanjiBookmarked(state.selectedChar);
     } else if (e.key === ' ') {
       e.preventDefault();
       if (state.stageMode === 'practice') {
@@ -3826,8 +4003,9 @@ function bindEvents() {
     applyTheme(next, { persist: true });
   });
 
-  // Initial sync of gated AI buttons and custom lists badge
+  // Initial sync of gated AI buttons, status filters, and custom lists badge
   renderListsNavBadge();
+  syncStatusFilterPills();
   syncAiSettingsUI();
 }
 

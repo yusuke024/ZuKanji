@@ -145,6 +145,36 @@
           <span id="component-picker-badge" class="picker-count-badge" hidden>0</span>
         </button>
 
+        <button
+          type="button"
+          id="btn-filter-bookmarked"
+          class="filter-pill filter-pill-status filter-pill-bookmark"
+          aria-pressed="false"
+          title="Filter bookmarked kanji"
+          aria-label="Filter bookmarked kanji"
+        >
+          <svg class="pill-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 2.5h8a1 1 0 0 1 1 1v10.2l-5-2.9-5 2.9V3.5a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>
+          <span class="filter-pill-text">Saved</span>
+          <span id="filter-bookmarked-badge" class="picker-count-badge" hidden>0</span>
+        </button>
+
+        <button
+          type="button"
+          id="btn-filter-learned"
+          class="filter-pill filter-pill-status filter-pill-learned"
+          aria-pressed="false"
+          title="Filter learned kanji"
+          aria-label="Filter learned kanji"
+        >
+          <svg class="pill-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M3.2 8.4L6.5 11.7L12.8 4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="filter-pill-text">Learned</span>
+          <span id="filter-learned-badge" class="picker-count-badge" hidden>0</span>
+        </button>
+
         <div id="active-component-chips" class="active-chips" hidden aria-label="Active component filters"></div>
 
         <label class="sort-wrap" for="sort-select">
@@ -454,7 +484,7 @@
             aria-controls="inspector-lists-popover"
           >
             <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M4 2.5h8a1 1 0 0 1 1 1v10.2l-5-2.9-5 2.9V3.5a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+              <path d="M2.5 4h7.5M2.5 8h6M2.5 12h4.5M12 8.5v5M9.5 11h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
             </svg>
             <span class="inspector-list-count" id="inspector-list-count" hidden>0</span>
           </button>
@@ -464,6 +494,35 @@
             </svg>
           </button>
         </div>
+      </div>
+
+      <!-- Quick Study Status Bar: Mark Learned & Bookmark -->
+      <div class="inspector-status-bar" id="inspector-status-bar">
+        <button
+          type="button"
+          id="btn-inspector-learned"
+          class="status-toggle-btn status-toggle-learned"
+          aria-pressed="false"
+          title="Mark kanji as learned (L)"
+        >
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M3 8.4L6.3 11.7L13 4.8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span id="inspector-learned-label">Mark Learned</span>
+        </button>
+
+        <button
+          type="button"
+          id="btn-inspector-bookmark"
+          class="status-toggle-btn status-toggle-bookmark"
+          aria-pressed="false"
+          title="Bookmark kanji (B)"
+        >
+          <svg class="bookmark-svg" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 2.5h8a1 1 0 0 1 1 1v10.2l-5-2.9-5 2.9V3.5a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>
+          <span id="inspector-bookmark-label">Bookmark</span>
+        </button>
       </div>
 
       <!-- Quick Save-to-List Popover -->
