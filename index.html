@@ -82,13 +82,6 @@
       </div>
 
       <div class="header-actions">
-        <button type="button" id="btn-scan-kanji" class="icon-btn scan-btn" data-ai-feature hidden title="Extract kanji from an image" aria-label="Extract kanji from image">
-          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-            <path d="M3.5 7V5.2A1.7 1.7 0 0 1 5.2 3.5H7M13 3.5h1.8a1.7 1.7 0 0 1 1.7 1.7V7M16.5 13v1.8a1.7 1.7 0 0 1-1.7 1.7H13M7 16.5H5.2a1.7 1.7 0 0 1-1.7-1.7V13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-            <circle cx="10" cy="10" r="2.6" stroke="currentColor" stroke-width="1.5"/>
-          </svg>
-          <span>Scan</span>
-        </button>
         <button type="button" id="btn-theme-toggle" class="icon-btn theme-btn" title="Switch dark / light theme" aria-label="Switch color theme">
           <svg id="icon-theme-dark" viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <path d="M16.2 12.6A6.8 6.8 0 0 1 7.4 3.8a6.8 6.8 0 1 0 8.8 8.8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
@@ -909,7 +902,7 @@
           <h3 class="scan-results-title" id="scan-results-title">Extracted Kanji</h3>
           <div class="scan-results-actions">
             <button type="button" id="btn-scan-save-list" class="ctrl-btn ctrl-standalone scan-apply-btn" hidden>
-              Save to List
+              Add All
             </button>
             <button type="button" id="btn-scan-apply-grid" class="ctrl-btn ctrl-primary scan-apply-btn" hidden>
               Filter Grid
@@ -917,23 +910,26 @@
           </div>
         </div>
 
-        <!-- Inline Save-to-List Picker inside Scan Results -->
+        <!-- Active Target List bar for per-kanji + / ✓ buttons -->
+        <div class="scan-target-bar" id="scan-target-bar" hidden>
+          <span class="scan-target-label">Add to list</span>
+          <select id="scan-target-select" class="scan-input scan-target-select" aria-label="Target list for adding scanned kanji"></select>
+          <button type="button" id="btn-scan-toggle-new-list" class="picker-link-btn scan-inline-btn">+ New</button>
+        </div>
+
+        <!-- Inline New List form inside Scan Results -->
         <div class="scan-save-list-panel" id="scan-save-list-panel" hidden>
-          <div class="scan-save-list-row" id="scan-save-existing-wrap">
-            <select id="scan-save-list-select" class="scan-input scan-save-select" aria-label="Choose list to save extracted kanji"></select>
-            <button type="button" id="btn-scan-save-existing" class="ctrl-btn ctrl-primary scan-apply-btn">Add</button>
-          </div>
           <form class="scan-save-list-row" id="scan-save-new-form">
             <input
               type="text"
               id="scan-save-new-input"
               class="scan-input scan-save-input"
               maxlength="60"
-              placeholder="Or create new list name…"
+              placeholder="New list name…"
               autocomplete="off"
-              aria-label="Create new list from extracted kanji"
+              aria-label="Create new list for scanned kanji"
             >
-            <button type="submit" class="ctrl-btn ctrl-standalone scan-apply-btn">Create</button>
+            <button type="submit" class="ctrl-btn ctrl-primary scan-apply-btn">Create</button>
           </form>
           <span class="scan-save-feedback" id="scan-save-feedback" hidden></span>
         </div>

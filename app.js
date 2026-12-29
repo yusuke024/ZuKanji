@@ -211,7 +211,6 @@ const els = {
   sentencesCount: document.getElementById('sentences-count'),
   detailSentences: document.getElementById('detail-sentences'),
 
-  btnScanKanji: document.getElementById('btn-scan-kanji'),
   btnThemeToggle: document.getElementById('btn-theme-toggle'),
   iconThemeDark: document.getElementById('icon-theme-dark'),
   iconThemeLight: document.getElementById('icon-theme-light'),
@@ -269,10 +268,10 @@ const els = {
   scanResultsTitle: document.getElementById('scan-results-title'),
   btnScanSaveList: document.getElementById('btn-scan-save-list'),
   btnScanApplyGrid: document.getElementById('btn-scan-apply-grid'),
+  scanTargetBar: document.getElementById('scan-target-bar'),
+  scanTargetSelect: document.getElementById('scan-target-select'),
+  btnScanToggleNewList: document.getElementById('btn-scan-toggle-new-list'),
   scanSaveListPanel: document.getElementById('scan-save-list-panel'),
-  scanSaveExistingWrap: document.getElementById('scan-save-existing-wrap'),
-  scanSaveListSelect: document.getElementById('scan-save-list-select'),
-  btnScanSaveExisting: document.getElementById('btn-scan-save-existing'),
   scanSaveNewForm: document.getElementById('scan-save-new-form'),
   scanSaveNewInput: document.getElementById('scan-save-new-input'),
   scanSaveFeedback: document.getElementById('scan-save-feedback'),
@@ -1343,9 +1342,6 @@ function renderActiveComponentChips() {
   els.componentPickerBadge.hidden = count === 0;
   els.componentPickerBadge.textContent = String(count);
   els.btnPickerClear.hidden = count === 0;
-  if (els.btnScanKanji) {
-    els.btnScanKanji.classList.toggle('is-active', scanCount > 0);
-  }
 
   if (count === 0 && scanCount === 0) {
     els.activeComponentChips.hidden = true;
@@ -1654,7 +1650,7 @@ function persistLists() {
     renderInspectorListsPopover();
   }
   if (els.scanDialog?.open && state.scanResult) {
-    renderScanSaveListPicker();
+    renderScanResults(state.scanResult);
   }
 }
 
@@ -2327,20 +2323,88 @@ function getScanJoyoKanji() {
   return kanjiList.filter((ch) => state.allCharsSet.has(ch) || state.kanjiMap.has(ch));
 }
 
-function renderScanSaveListPicker() {
-  if (!els.scanSaveListSelect || !els.scanSaveExistingWrap) return;
+function getEffectiveScanTargetList() {
+  if (state.scanTargetListId) {
+    const match = state.kanjiLists.find((l) => l.id === state.scanTargetListId);
+    if (match) return match;
+  }
+  return state.kanjiLists[0] || null;
+}
+
+function ensureScanTargetList() {
+  const existing = getEffectiveScanTargetList();
+  if (existing) {
+    state.scanTargetListId = existing.id;
+    return existing;
+  }
+  const { list, lists } = createKanjiList(state.kanjiLists, 'Scanned Kanji', []);
+  state.kanjiLists = lists;
+  state.scanTargetListId = list.id;
+  return list;
+}
+
+function renderScanTargetBar(joyoKanji) {
+  if (!els.scanTargetBar || !els.scanTargetSelect) return;
+
+  if (joyoKanji.length === 0) {
+    els.scanTargetBar.hidden = true;
+    if (els.btnScanSaveList) els.btnScanSaveList.hidden = true;
+    if (els.scanSaveListPanel) els.scanSaveListPanel.hidden = true;
+    return;
+  }
+
+  els.scanTargetBar.hidden = false;
   const lists = state.kanjiLists;
-  els.scanSaveExistingWrap.hidden = lists.length === 0;
+  const targetList = getEffectiveScanTargetList();
+  state.scanTargetListId = targetList ? targetList.id : null;
+
   if (lists.length > 0) {
-    els.scanSaveListSelect.innerHTML = lists
+    els.scanTargetSelect.disabled = false;
+    els.scanTargetSelect.innerHTML = lists
       .map(
         (l) =>
           `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name)} (${l.chars.length})</option>`
       )
       .join('');
-    if (state.scanTargetListId && lists.some((l) => l.id === state.scanTargetListId)) {
-      els.scanSaveListSelect.value = state.scanTargetListId;
+    if (targetList) {
+      els.scanTargetSelect.value = targetList.id;
     }
+  } else {
+    els.scanTargetSelect.disabled = true;
+    els.scanTargetSelect.innerHTML =
+      '<option value="">Scanned Kanji (auto-create)</option>';
+  }
+
+  if (els.btnScanSaveList) {
+    const targetCharsSet = new Set(targetList?.chars || []);
+    const remaining = joyoKanji.filter((ch) => !targetCharsSet.has(ch)).length;
+    els.btnScanSaveList.hidden = false;
+    if (remaining === 0) {
+      els.btnScanSaveList.textContent = 'All Added ✓';
+      els.btnScanSaveList.disabled = true;
+      els.btnScanSaveList.classList.add('is-all-added');
+    } else {
+      els.btnScanSaveList.textContent = `Add All (${remaining})`;
+      els.btnScanSaveList.disabled = false;
+      els.btnScanSaveList.classList.remove('is-all-added');
+    }
+  }
+}
+
+function toggleScanKanjiInTargetList(char) {
+  if (!char) return;
+  const existing = getEffectiveScanTargetList();
+  if (existing && existing.chars.includes(char)) {
+    state.kanjiLists = removeKanjiFromList(state.kanjiLists, existing.id, char);
+    state.scanTargetListId = existing.id;
+  } else {
+    const target = ensureScanTargetList();
+    const { lists } = addKanjiToList(state.kanjiLists, target.id, [char]);
+    state.kanjiLists = lists;
+  }
+  persistLists();
+  if (state.activeSection === 'lists') {
+    renderListsSection();
   }
 }
 
@@ -2357,21 +2421,15 @@ function renderScanResults(result) {
   if (joyoKanji.length > 0) {
     els.btnScanApplyGrid.hidden = false;
     els.btnScanApplyGrid.textContent = `Filter Grid (${joyoKanji.length})`;
-    if (els.btnScanSaveList) {
-      els.btnScanSaveList.hidden = false;
-      const targetList = state.scanTargetListId
-        ? state.kanjiLists.find((l) => l.id === state.scanTargetListId)
-        : null;
-      els.btnScanSaveList.textContent = targetList
-        ? `Add to "${targetList.name}"`
-        : 'Save to List';
-    }
-    renderScanSaveListPicker();
   } else {
     els.btnScanApplyGrid.hidden = true;
-    if (els.btnScanSaveList) els.btnScanSaveList.hidden = true;
-    if (els.scanSaveListPanel) els.scanSaveListPanel.hidden = true;
   }
+
+  renderScanTargetBar(joyoKanji);
+
+  const targetList = getEffectiveScanTargetList();
+  const targetCharsSet = new Set(targetList?.chars || []);
+  const targetName = targetList?.name || 'Scanned Kanji';
 
   if (kanjiList.length === 0) {
     els.scanKanjiGrid.innerHTML =
@@ -2383,10 +2441,28 @@ function renderScanResults(result) {
         const inJoyo = Boolean(item || state.allCharsSet.has(ch));
         if (inJoyo) {
           const meaning = item?.m?.[0] || 'Inspect';
-          return `<button type="button" class="scan-kanji-chip" role="listitem" data-scan-open="${escapeHtml(ch)}" title="Open ${escapeHtml(ch)} stroke order &amp; practice">
-            <span class="scan-chip-glyph" lang="ja">${escapeHtml(ch)}</span>
-            <span class="scan-chip-sub">${escapeHtml(meaning)}</span>
-          </button>`;
+          const isAdded = targetCharsSet.has(ch);
+          const safeCh = escapeHtml(ch);
+          const safeTarget = escapeHtml(targetName);
+          return `<div class="scan-kanji-chip${isAdded ? ' is-added' : ''}" role="listitem">
+            <button
+              type="button"
+              class="scan-chip-add-btn${isAdded ? ' is-added' : ''}"
+              data-scan-toggle-char="${safeCh}"
+              aria-pressed="${isAdded ? 'true' : 'false'}"
+              aria-label="${isAdded ? `Remove ${safeCh} from ${safeTarget}` : `Add ${safeCh} to ${safeTarget}`}"
+              title="${isAdded ? `Added to ${safeTarget} — tap to remove` : `Add ${safeCh} to ${safeTarget}`}"
+            >${isAdded ? '✓' : '+'}</button>
+            <button
+              type="button"
+              class="scan-chip-open"
+              data-scan-open="${safeCh}"
+              title="Open ${safeCh} stroke order &amp; practice"
+            >
+              <span class="scan-chip-glyph" lang="ja">${safeCh}</span>
+              <span class="scan-chip-sub">${isAdded ? 'Added' : escapeHtml(meaning)}</span>
+            </button>
+          </div>`;
         }
         return `<div class="scan-kanji-chip is-non-joyo" role="listitem" title="${escapeHtml(ch)} is outside the 2,136 Jōyō kanji dataset">
           <span class="scan-chip-glyph" lang="ja">${escapeHtml(ch)}</span>
@@ -3260,10 +3336,7 @@ function bindEvents() {
   }
 
   // Extract Kanji from Image (BYOK Vision AI) dialog
-  if (els.btnScanKanji && els.scanDialog) {
-    els.btnScanKanji.addEventListener('click', () =>
-      openScanDialog({ targetListId: state.activeSection === 'lists' ? state.activeListId : null })
-    );
+  if (els.scanDialog) {
     els.btnCloseScan.addEventListener('click', closeScanDialog);
     els.scanDialog.addEventListener('click', (e) => {
       if (e.target === els.scanDialog) closeScanDialog();
@@ -3335,73 +3408,64 @@ function bindEvents() {
     });
     els.btnScanApplyGrid.addEventListener('click', applyScannedKanjiToGrid);
 
-    // Save extracted kanji directly into a custom list
-    els.btnScanSaveList?.addEventListener('click', () => {
-      const joyo = getScanJoyoKanji();
-      if (joyo.length === 0) return;
-
-      // If opened from a specific list detail, add directly in 1 click!
-      if (state.scanTargetListId) {
-        const target = state.kanjiLists.find((l) => l.id === state.scanTargetListId);
-        if (target) {
-          const { lists, addedCount } = addKanjiToList(state.kanjiLists, target.id, joyo);
-          state.kanjiLists = lists;
-          persistLists();
-          if (state.activeSection === 'lists') {
-            renderListsSection();
-          }
-          els.scanSaveListPanel.hidden = false;
-          els.scanSaveFeedback.hidden = false;
-          els.scanSaveFeedback.textContent =
-            addedCount > 0
-              ? `Added ${addedCount} kanji to "${target.name}".`
-              : `All ${joyo.length} kanji are already in "${target.name}".`;
-          return;
-        }
+    // Switch active target list for per-kanji + / ✓ buttons and Add All
+    els.scanTargetSelect?.addEventListener('change', () => {
+      state.scanTargetListId = els.scanTargetSelect.value || null;
+      if (els.scanSaveFeedback) els.scanSaveFeedback.hidden = true;
+      if (state.scanResult) {
+        renderScanResults(state.scanResult);
       }
+    });
 
-      renderScanSaveListPicker();
-      els.scanSaveListPanel.hidden = !els.scanSaveListPanel.hidden;
-      if (!els.scanSaveListPanel.hidden && state.kanjiLists.length === 0) {
+    // Toggle inline "+ New" list creation form
+    els.btnScanToggleNewList?.addEventListener('click', () => {
+      if (!els.scanSaveListPanel) return;
+      const willOpen = els.scanSaveListPanel.hidden;
+      els.scanSaveListPanel.hidden = !willOpen;
+      if (els.scanSaveFeedback) els.scanSaveFeedback.hidden = true;
+      if (willOpen) {
         els.scanSaveNewInput?.focus();
       }
     });
 
-    els.btnScanSaveExisting?.addEventListener('click', () => {
+    // Add all remaining extracted Jōyō kanji to the active target list
+    els.btnScanSaveList?.addEventListener('click', () => {
       const joyo = getScanJoyoKanji();
-      const listId = els.scanSaveListSelect?.value;
-      const target = state.kanjiLists.find((l) => l.id === listId);
-      if (!target || joyo.length === 0) return;
-      const { lists, addedCount } = addKanjiToList(state.kanjiLists, target.id, joyo);
+      if (joyo.length === 0) return;
+
+      const target = ensureScanTargetList();
+      const { lists } = addKanjiToList(state.kanjiLists, target.id, joyo);
       state.kanjiLists = lists;
       persistLists();
       if (state.activeSection === 'lists') {
         renderListsSection();
       }
-      els.scanSaveFeedback.hidden = false;
-      els.scanSaveFeedback.textContent =
-        addedCount > 0
-          ? `Added ${addedCount} kanji to "${target.name}".`
-          : `All ${joyo.length} kanji are already in "${target.name}".`;
     });
 
+    // Create a new list and select it as the active scan target
     els.scanSaveNewForm?.addEventListener('submit', (e) => {
       e.preventDefault();
-      const joyo = getScanJoyoKanji();
       const name = els.scanSaveNewInput.value.trim();
-      if (!name || joyo.length === 0) return;
-      const { list, lists } = createKanjiList(state.kanjiLists, name, joyo);
+      if (!name) return;
+      const { list, lists } = createKanjiList(state.kanjiLists, name, []);
       state.kanjiLists = lists;
+      state.scanTargetListId = list.id;
       els.scanSaveNewInput.value = '';
+      if (els.scanSaveListPanel) els.scanSaveListPanel.hidden = true;
       persistLists();
       if (state.activeSection === 'lists') {
         renderListsSection();
       }
-      els.scanSaveFeedback.hidden = false;
-      els.scanSaveFeedback.textContent = `Created "${list.name}" with ${list.chars.length} kanji.`;
     });
 
+    // Per-kanji + / ✓ toggle button OR inspect kanji glyph
     els.scanKanjiGrid.addEventListener('click', (e) => {
+      const toggleBtn = e.target.closest('[data-scan-toggle-char]');
+      if (toggleBtn) {
+        e.stopPropagation();
+        toggleScanKanjiInTargetList(toggleBtn.dataset.scanToggleChar);
+        return;
+      }
       const chip = e.target.closest('[data-scan-open]');
       if (!chip) return;
       const char = chip.dataset.scanOpen;

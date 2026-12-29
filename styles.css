@@ -586,16 +586,6 @@ html.is-drawing textarea {
   flex-shrink: 0;
 }
 
-.scan-btn {
-  background: var(--tertiary-container);
-  color: #FFFFFF;
-}
-
-.scan-btn:hover {
-  background: var(--tertiary);
-  color: #FFFFFF;
-}
-
 .settings-btn {
   position: relative;
 }
@@ -3947,6 +3937,42 @@ html.is-drawing textarea {
   font-size: 12px;
 }
 
+.scan-apply-btn.is-all-added {
+  background: var(--matcha-soft);
+  border-color: var(--matcha-border);
+  color: var(--matcha);
+  box-shadow: none;
+  opacity: 1;
+}
+
+.scan-target-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg-paper);
+  border: 2px solid var(--ink-border);
+}
+
+.scan-target-label {
+  flex-shrink: 0;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.scan-target-select {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .scan-save-list-panel {
   display: flex;
   flex-direction: column;
@@ -3963,7 +3989,6 @@ html.is-drawing textarea {
   gap: 7px;
 }
 
-.scan-save-select,
 .scan-save-input {
   flex: 1;
   min-width: 0;
@@ -3979,24 +4004,23 @@ html.is-drawing textarea {
 
 .scan-kanji-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
 }
 
 .scan-kanji-chip {
+  position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
-  gap: 2px;
-  padding: 8px 6px;
   border-radius: 0;
   border: 2px solid var(--ink-border);
   background: var(--bg-surface);
   color: var(--ink-primary);
   box-shadow: var(--shadow-sm);
   text-align: center;
-  transition: transform var(--dur-state) var(--ease-state), box-shadow var(--dur-state) var(--ease-state);
+  transition: transform var(--dur-state) var(--ease-state), box-shadow var(--dur-state) var(--ease-state), border-color var(--dur-state) var(--ease-state), background var(--dur-state) var(--ease-state);
 }
 
 .scan-kanji-chip:not(.is-non-joyo):hover {
@@ -4005,7 +4029,90 @@ html.is-drawing textarea {
   box-shadow: 3px 3px 0px var(--primary-container);
 }
 
+.scan-kanji-chip.is-added {
+  border-color: var(--matcha-border);
+  background: var(--matcha-soft);
+  box-shadow: 2px 2px 0px var(--matcha-border);
+}
+
+.scan-kanji-chip.is-added:hover {
+  border-color: var(--matcha-border);
+  box-shadow: 3px 3px 0px var(--matcha-border);
+}
+
+.scan-chip-open {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  padding: 16px 6px 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.scan-chip-add-btn {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-left: 1.5px solid var(--ink-border);
+  border-bottom: 1.5px solid var(--ink-border);
+  border-radius: 0;
+  background: var(--bg-paper-low);
+  color: var(--ink-primary);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 1;
+  transition: background var(--dur-state) var(--ease-state), color var(--dur-state) var(--ease-state), border-color var(--dur-state) var(--ease-state);
+}
+
+.scan-chip-add-btn:hover {
+  background: var(--primary-container);
+  color: #FFFFFF;
+}
+
+.scan-chip-add-btn:active {
+  transform: scale(0.94);
+}
+
+.scan-chip-add-btn.is-added {
+  background: var(--matcha);
+  border-color: var(--matcha-border);
+  color: #FFFFFF;
+  font-size: 14px;
+}
+
+[data-theme='dark'] .scan-chip-add-btn.is-added {
+  color: #0F0E0A;
+}
+
+.scan-chip-add-btn.is-added:hover {
+  background: var(--matcha-border);
+  color: #FFFFFF;
+}
+
+[data-theme='dark'] .scan-chip-add-btn.is-added:hover {
+  color: #0F0E0A;
+}
+
 .scan-kanji-chip.is-non-joyo {
+  align-items: center;
+  gap: 2px;
+  padding: 16px 6px 8px;
   background: var(--bg-paper);
   border-style: dashed;
   box-shadow: none;
@@ -4030,6 +4137,15 @@ html.is-drawing textarea {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.scan-kanji-chip.is-added .scan-chip-sub {
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--matcha);
 }
 
 .scan-kanji-chip.is-non-joyo .scan-chip-sub {
@@ -4331,7 +4447,9 @@ html.is-drawing textarea {
   input,
   select,
   textarea,
-  .sort-select {
+  .sort-select,
+  .scan-input,
+  .scan-target-select {
     font-size: 16px;
   }
 }
