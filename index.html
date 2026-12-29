@@ -283,71 +283,128 @@
 
         <!-- Single List Detail View -->
         <div id="list-detail-view" hidden>
-          <div class="list-detail-header">
-            <button type="button" id="btn-list-back" class="ctrl-btn ctrl-standalone list-back-btn">
+          <!-- Prominent Header Row: < Chevron | List Name + Count | List Settings -->
+          <div class="list-detail-bar">
+            <button type="button" id="btn-list-back" class="nav-btn list-back-chevron" title="Back to all lists" aria-label="Back to all lists">
               <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M10.2 3L5.2 8l5 5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
-              <span>All Lists</span>
             </button>
 
-            <div class="list-detail-actions">
-              <button type="button" id="btn-list-detail-scan" class="ctrl-btn ctrl-standalone ai-feature-btn" data-ai-feature hidden>
-                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                  <path d="M3.5 7V5.2A1.7 1.7 0 0 1 5.2 3.5H7M13 3.5h1.8a1.7 1.7 0 0 1 1.7 1.7V7M16.5 13v1.8a1.7 1.7 0 0 1-1.7 1.7H13M7 16.5H5.2a1.7 1.7 0 0 1-1.7-1.7V13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-                  <circle cx="10" cy="10" r="2.5" stroke="currentColor" stroke-width="1.5"/>
-                </svg>
-                <span>Extract from Image</span>
-              </button>
-              <button type="button" id="btn-list-rename" class="ctrl-btn ctrl-standalone">Rename</button>
-              <button type="button" id="btn-list-delete" class="ctrl-btn ctrl-danger">Delete</button>
+            <div class="list-detail-heading">
+              <h2 class="list-detail-title" id="list-detail-title"></h2>
+              <span class="list-detail-count" id="list-detail-count">0 kanji</span>
             </div>
-          </div>
 
-          <div class="list-detail-title-row">
-            <h2 class="list-detail-title" id="list-detail-title"></h2>
-            <span class="list-detail-count" id="list-detail-count">0 kanji</span>
-          </div>
-
-          <form class="list-rename-form" id="list-rename-form" hidden>
-            <input
-              type="text"
-              id="list-rename-input"
-              class="scan-input list-name-input"
-              maxlength="60"
-              placeholder="List name"
-              autocomplete="off"
-              aria-label="Rename kanji list"
+            <button
+              type="button"
+              id="btn-list-settings"
+              class="nav-btn list-settings-btn"
+              title="List settings (rename or delete)"
+              aria-label="List settings"
+              aria-expanded="false"
+              aria-controls="list-settings-panel"
             >
-            <div class="list-form-actions">
-              <button type="submit" class="ctrl-btn ctrl-primary">Save</button>
-              <button type="button" id="btn-list-rename-cancel" class="ctrl-btn ctrl-standalone">Cancel</button>
-            </div>
-          </form>
-
-          <div class="list-add-box" id="list-add-box">
-            <div class="list-add-input-wrap">
-              <svg class="search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                <path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle cx="10" cy="4.8" r="1.6" fill="currentColor"/>
+                <circle cx="10" cy="10" r="1.6" fill="currentColor"/>
+                <circle cx="10" cy="15.2" r="1.6" fill="currentColor"/>
               </svg>
-              <input
-                type="search"
-                id="list-add-input"
-                class="search-input list-add-input"
-                placeholder="Add kanji: search meaning, reading, or paste Japanese text…"
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                aria-label="Search or paste kanji to add to this list"
-              >
-              <button type="button" id="list-add-clear" class="search-clear" hidden aria-label="Clear add kanji search">
-                <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </button>
+          </div>
+
+          <!-- Collapsible List Settings Panel (Rename & Delete) -->
+          <div class="list-settings-panel" id="list-settings-panel" hidden>
+            <div class="list-settings-head">
+              <span class="list-settings-label">List Settings</span>
+              <button type="button" id="btn-close-list-settings" class="picker-link-btn">Done</button>
+            </div>
+
+            <form class="list-rename-form" id="list-rename-form">
+              <label class="scan-label" for="list-rename-input">List name</label>
+              <div class="list-rename-row">
+                <input
+                  type="text"
+                  id="list-rename-input"
+                  class="scan-input list-name-input"
+                  maxlength="60"
+                  placeholder="List name"
+                  autocomplete="off"
+                  aria-label="Rename kanji list"
+                >
+                <button type="submit" class="ctrl-btn ctrl-primary">Rename</button>
+              </div>
+            </form>
+
+            <div class="list-settings-danger">
+              <span class="list-settings-danger-text">Remove this list permanently</span>
+              <button type="button" id="btn-list-delete" class="ctrl-btn ctrl-danger">Delete List</button>
+            </div>
+          </div>
+
+          <!-- Add Kanji Section (Direct Type/Paste, Scan Image, or AI Setup Banner) -->
+          <div class="list-add-section" id="list-add-box">
+            <div class="list-add-bar">
+              <span class="list-add-label">Add Kanji</span>
+              <div class="list-add-methods">
+                <button
+                  type="button"
+                  id="btn-list-add-type"
+                  class="ctrl-btn ctrl-standalone list-add-method-btn"
+                  aria-expanded="false"
+                  aria-controls="list-add-type-wrap"
+                >
+                  <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                  </svg>
+                  <span>Type / Paste</span>
+                </button>
+                <button type="button" id="btn-list-detail-scan" class="ctrl-btn ai-feature-btn list-add-method-btn" data-ai-feature hidden>
+                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path d="M3.5 7V5.2A1.7 1.7 0 0 1 5.2 3.5H7M13 3.5h1.8a1.7 1.7 0 0 1 1.7 1.7V7M16.5 13v1.8a1.7 1.7 0 0 1-1.7 1.7H13M7 16.5H5.2a1.7 1.7 0 0 1-1.7-1.7V13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                    <circle cx="10" cy="10" r="2.5" stroke="currentColor" stroke-width="1.5"/>
+                  </svg>
+                  <span>Scan Image</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Direct Typing / Search / Paste Input Panel -->
+            <div class="list-add-type-wrap" id="list-add-type-wrap" hidden>
+              <div class="list-add-input-wrap">
+                <svg class="search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                 </svg>
+                <input
+                  type="search"
+                  id="list-add-input"
+                  class="search-input list-add-input"
+                  placeholder="Search meaning, reading, or paste Japanese text…"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  aria-label="Search or paste kanji to add to this list"
+                >
+                <button type="button" id="list-add-clear" class="search-clear" hidden aria-label="Clear add kanji search">
+                  <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                  </svg>
+                </button>
+              </div>
+
+              <div class="list-add-results" id="list-add-results" hidden></div>
+            </div>
+
+            <!-- AI Guide Banner (shown ONLY when no LLM API key is configured) -->
+            <div class="list-ai-banner" id="list-ai-guide-banner" data-ai-unconfigured>
+              <div class="list-ai-banner-copy">
+                <strong class="list-ai-banner-title">Extract kanji from photos with AI</strong>
+                <span class="list-ai-banner-sub">Add a Gemini, OpenAI, or Claude API key in Settings to scan signs, books, and screenshots straight into this list.</span>
+              </div>
+              <button type="button" id="btn-list-setup-ai" class="ctrl-btn ctrl-standalone list-ai-banner-btn">
+                Set up API key
               </button>
             </div>
-
-            <div class="list-add-results" id="list-add-results" hidden></div>
           </div>
 
           <div class="kanji-grid list-kanji-grid" id="list-kanji-grid" role="list" aria-label="Kanji in this list"></div>

@@ -120,17 +120,22 @@ const els = {
   btnEmptyCreateList: document.getElementById('btn-empty-create-list'),
   listDetailView: document.getElementById('list-detail-view'),
   btnListBack: document.getElementById('btn-list-back'),
-  btnListDetailScan: document.getElementById('btn-list-detail-scan'),
-  btnListRename: document.getElementById('btn-list-rename'),
+  btnListSettings: document.getElementById('btn-list-settings'),
+  listSettingsPanel: document.getElementById('list-settings-panel'),
+  btnCloseListSettings: document.getElementById('btn-close-list-settings'),
   btnListDelete: document.getElementById('btn-list-delete'),
   listDetailTitle: document.getElementById('list-detail-title'),
   listDetailCount: document.getElementById('list-detail-count'),
   listRenameForm: document.getElementById('list-rename-form'),
   listRenameInput: document.getElementById('list-rename-input'),
-  btnListRenameCancel: document.getElementById('btn-list-rename-cancel'),
+  btnListAddType: document.getElementById('btn-list-add-type'),
+  btnListDetailScan: document.getElementById('btn-list-detail-scan'),
+  listAddTypeWrap: document.getElementById('list-add-type-wrap'),
   listAddInput: document.getElementById('list-add-input'),
   listAddClear: document.getElementById('list-add-clear'),
   listAddResults: document.getElementById('list-add-results'),
+  listAiGuideBanner: document.getElementById('list-ai-guide-banner'),
+  btnListSetupAi: document.getElementById('btn-list-setup-ai'),
   listKanjiGrid: document.getElementById('list-kanji-grid'),
   listDetailEmpty: document.getElementById('list-detail-empty'),
 
@@ -1599,8 +1604,40 @@ function clearPendingDelete() {
     pendingDeleteTimer = null;
   }
   if (els.btnListDelete) {
-    els.btnListDelete.textContent = 'Delete';
+    els.btnListDelete.textContent = 'Delete List';
     els.btnListDelete.removeAttribute('data-confirming');
+  }
+}
+
+function setListSettingsOpen(open) {
+  const show = Boolean(open);
+  if (!show) clearPendingDelete();
+  if (els.listSettingsPanel) {
+    els.listSettingsPanel.hidden = !show;
+  }
+  if (els.btnListSettings) {
+    els.btnListSettings.classList.toggle('is-active', show);
+    els.btnListSettings.setAttribute('aria-expanded', String(show));
+  }
+  if (show) {
+    const list = getActiveList();
+    if (list && els.listRenameInput) {
+      els.listRenameInput.value = list.name;
+    }
+  }
+}
+
+function setListAddTypeOpen(open, { focus = false } = {}) {
+  const show = Boolean(open);
+  if (els.listAddTypeWrap) {
+    els.listAddTypeWrap.hidden = !show;
+  }
+  if (els.btnListAddType) {
+    els.btnListAddType.classList.toggle('is-active', show);
+    els.btnListAddType.setAttribute('aria-expanded', String(show));
+  }
+  if (show && focus && els.listAddInput) {
+    els.listAddInput.focus();
   }
 }
 
@@ -1737,7 +1774,7 @@ function showCreateListForm(show) {
 async function openListDetail(listId) {
   clearPendingDelete();
   state.activeListId = listId;
-  if (els.listRenameForm) els.listRenameForm.hidden = true;
+  setListSettingsOpen(false);
   if (els.listAddInput) els.listAddInput.value = '';
   if (els.listAddClear) els.listAddClear.hidden = true;
   if (els.listAddResults) {
@@ -1745,11 +1782,14 @@ async function openListDetail(listId) {
     els.listAddResults.innerHTML = '';
   }
 
+  const list = getActiveList();
+  // Auto-open Type/Paste only when starting a brand-new empty list; keep compact for populated lists
+  setListAddTypeOpen(Boolean(list && list.chars.length === 0));
+
   renderListsSection();
   updateNavButtons();
 
   // Load remaining kanji chunks in background so every kanji in the list shows full meaning/grade
-  const list = getActiveList();
   if (list && list.chars.some((ch) => !state.kanjiMap.has(ch))) {
     await ensureAllChunksLoaded().catch(() => {});
     const refreshed = getActiveList();
@@ -1761,8 +1801,9 @@ async function openListDetail(listId) {
 
 function closeListDetail() {
   clearPendingDelete();
+  setListSettingsOpen(false);
+  setListAddTypeOpen(false);
   state.activeListId = null;
-  if (els.listRenameForm) els.listRenameForm.hidden = true;
   renderListsSection();
   updateNavButtons();
 }
@@ -2001,6 +2042,9 @@ function syncAiFeatureVisibility() {
   const configured = isAiConfigured(state.aiConfig);
   document.querySelectorAll('[data-ai-feature]').forEach((el) => {
     el.hidden = !configured;
+  });
+  document.querySelectorAll('[data-ai-unconfigured]').forEach((el) => {
+    el.hidden = configured;
   });
   if (els.settingsAiDot) {
     els.settingsAiDot.hidden = !configured;
@@ -2785,18 +2829,13 @@ function bindEvents() {
 
     els.btnListBack?.addEventListener('click', closeListDetail);
 
-    els.btnListRename?.addEventListener('click', () => {
-      const list = getActiveList();
-      if (!list) return;
-      clearPendingDelete();
-      els.listRenameForm.hidden = false;
-      els.listRenameInput.value = list.name;
-      els.listRenameInput.focus();
-      els.listRenameInput.select();
+    els.btnListSettings?.addEventListener('click', () => {
+      const open = Boolean(els.listSettingsPanel?.hidden);
+      setListSettingsOpen(open);
     });
 
-    els.btnListRenameCancel?.addEventListener('click', () => {
-      els.listRenameForm.hidden = true;
+    els.btnCloseListSettings?.addEventListener('click', () => {
+      setListSettingsOpen(false);
     });
 
     els.listRenameForm?.addEventListener('submit', (e) => {
@@ -2806,7 +2845,7 @@ function bindEvents() {
       if (!list || !newName) return;
       state.kanjiLists = renameKanjiList(state.kanjiLists, list.id, newName);
       persistLists();
-      els.listRenameForm.hidden = true;
+      setListSettingsOpen(false);
       renderListDetail(getActiveList());
     });
 
@@ -2814,6 +2853,12 @@ function bindEvents() {
       const list = getActiveList();
       if (!list) return;
       handleDeleteListClick(list.id, els.btnListDelete);
+    });
+
+    // Toggle Direct Type / Paste kanji input inside Add section
+    els.btnListAddType?.addEventListener('click', () => {
+      const open = Boolean(els.listAddTypeWrap?.hidden);
+      setListAddTypeOpen(open, { focus: true });
     });
 
     // Quick Add kanji inside List Detail
@@ -2896,11 +2941,12 @@ function bindEvents() {
       }
     });
 
-    // AI Extract buttons inside Lists section (gated by API key)
+    // AI Extract buttons inside Lists section (gated by API key) & Setup Guide button
     els.btnListsScan?.addEventListener('click', () => openScanDialog({ targetListId: null }));
     els.btnListDetailScan?.addEventListener('click', () =>
       openScanDialog({ targetListId: state.activeListId })
     );
+    els.btnListSetupAi?.addEventListener('click', openSettingsDialog);
   }
 
   // Search input (instant on loaded chunks + automatically fetches remaining chunks on demand)
@@ -3393,6 +3439,8 @@ function bindEvents() {
         setInspectorListsOpen(false);
       } else if (state.selectedChar) {
         closeInspector();
+      } else if (els.listSettingsPanel && !els.listSettingsPanel.hidden) {
+        setListSettingsOpen(false);
       } else if (state.pickerOpen) {
         closeComponentPicker();
       } else if (document.activeElement === els.searchInput) {

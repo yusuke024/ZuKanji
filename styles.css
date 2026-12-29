@@ -2910,48 +2910,49 @@ html.is-drawing textarea {
 }
 
 /* Single List Detail */
-.list-detail-header {
+.list-detail-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 12px;
   margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid var(--ink-border);
 }
 
-.list-back-btn {
-  height: 36px;
-  padding: 0 12px 0 9px;
-  gap: 4px;
-  font-size: 13px;
+.list-back-chevron,
+.list-settings-btn {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
 }
 
-.list-back-btn svg {
-  width: 15px;
-  height: 15px;
+.list-back-chevron svg,
+.list-settings-btn svg {
+  width: 18px;
+  height: 18px;
 }
 
-.list-detail-actions {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
+.list-settings-btn.is-active {
+  background: var(--ink-primary);
+  color: var(--bg-surface);
 }
 
-.list-detail-title-row {
+.list-detail-heading {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: baseline;
   gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 14px;
 }
 
 .list-detail-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 26px;
+  font-size: 30px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
   color: var(--ink-primary);
   word-break: break-word;
 }
@@ -2962,10 +2963,139 @@ html.is-drawing textarea {
   font-weight: 700;
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.list-add-box {
-  margin-bottom: 18px;
+/* Collapsible List Settings Panel (Rename & Delete) */
+.list-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border-radius: 0;
+  background: var(--bg-surface);
+  border: 2px solid var(--ink-border);
+  box-shadow: var(--shadow-md);
+}
+
+.list-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.list-settings-label {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.list-settings-panel .list-rename-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.list-rename-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.list-rename-row .list-name-input {
+  flex: 1 1 180px;
+}
+
+.list-rename-row .ctrl-btn {
+  height: 38px;
+  padding: 0 14px;
+}
+
+.list-settings-danger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1.5px dashed var(--border-hairline);
+}
+
+.list-settings-danger-text {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.list-settings-danger .ctrl-btn {
+  height: 34px;
+  padding: 0 13px;
+  font-size: 12.5px;
+}
+
+/* Add Kanji Section (Direct Type/Paste, Scan Image, or AI Setup Banner) */
+.list-add-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border-radius: 0;
+  background: var(--bg-paper-low);
+  border: 2px solid var(--ink-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.list-add-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.list-add-label {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.list-add-methods {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.list-add-method-btn {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  gap: 6px;
+}
+
+.list-add-method-btn.is-active {
+  background: var(--ink-primary);
+  color: var(--bg-surface);
+  border-color: var(--ink-border);
+}
+
+.list-add-type-wrap {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2973,6 +3103,47 @@ html.is-drawing textarea {
 
 .list-add-input-wrap {
   position: relative;
+}
+
+/* Guide Banner when LLM API key is not configured */
+.list-ai-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 0;
+  background: var(--ai-soft);
+  border: 2px solid var(--ai-border);
+}
+
+.list-ai-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.list-ai-banner-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.list-ai-banner-sub {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+
+.list-ai-banner-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  flex-shrink: 0;
 }
 
 .list-add-results {
@@ -4039,8 +4210,18 @@ html.is-drawing textarea {
     font-size: 20px;
   }
 
+  .list-detail-bar {
+    gap: 10px;
+  }
+
+  .list-back-chevron,
+  .list-settings-btn {
+    width: 36px;
+    height: 36px;
+  }
+
   .list-detail-title {
-    font-size: 20px;
+    font-size: 24px;
   }
 
   .lists-grid {
