@@ -2922,6 +2922,31 @@ html.is-drawing textarea {
   height: 18px;
 }
 
+.list-detail-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.list-edit-btn {
+  height: 38px;
+  padding: 0 12px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.list-edit-btn.is-active {
+  background: var(--primary-container);
+  color: #FFFFFF;
+  border-color: var(--ink-border);
+}
+
+.list-edit-btn.is-active:hover {
+  background: var(--primary);
+  color: #FFFFFF;
+}
+
 .list-settings-btn.is-active {
   background: var(--ink-primary);
   color: var(--bg-surface);
@@ -3245,27 +3270,31 @@ html.is-drawing textarea {
   width: 22px;
   height: 22px;
   border-radius: 0;
-  border: 1.5px solid var(--ink-border);
-  background: var(--bg-surface);
-  color: var(--ink-primary);
+  border: 1.5px solid var(--shu-border);
+  background: var(--shu-soft);
+  color: var(--shu-text);
   font-size: 14px;
   font-weight: 700;
   line-height: 1;
-  display: grid;
+  display: none;
   place-items: center;
-  opacity: 0.8;
-  transition: background-color var(--dur-state) var(--ease-state), color var(--dur-state) var(--ease-state);
+  cursor: pointer;
+  transition: background-color var(--dur-state) var(--ease-state), color var(--dur-state) var(--ease-state), border-color var(--dur-state) var(--ease-state);
 }
 
-.list-kanji-tile:hover .list-tile-remove,
-.list-tile-remove:focus-visible {
-  opacity: 1;
+.list-kanji-grid.is-editing .list-tile-remove {
+  display: grid;
 }
 
-.list-tile-remove:hover {
+.list-kanji-grid.is-editing .tile-strokes {
+  visibility: hidden;
+}
+
+.list-tile-remove:hover,
+.list-tile-remove:active {
   background: var(--primary-container);
+  border-color: var(--ink-border);
   color: #FFFFFF;
-  opacity: 1;
 }
 
 /* ==========================================================================
@@ -4336,16 +4365,17 @@ html.is-drawing textarea {
     height: 36px;
   }
 
+  .list-edit-btn {
+    height: 36px;
+    padding: 0 10px;
+  }
+
   .list-detail-title {
     font-size: 24px;
   }
 
   .lists-grid {
     grid-template-columns: 1fr;
-  }
-
-  .list-tile-remove {
-    opacity: 0.95;
   }
 
   /* Mobile Slide-Up Detail Sheet */

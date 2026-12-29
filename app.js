@@ -120,6 +120,7 @@ const els = {
   btnEmptyCreateList: document.getElementById('btn-empty-create-list'),
   listDetailView: document.getElementById('list-detail-view'),
   btnListBack: document.getElementById('btn-list-back'),
+  btnListEdit: document.getElementById('btn-list-edit'),
   btnListSettings: document.getElementById('btn-list-settings'),
   listSettingsPanel: document.getElementById('list-settings-panel'),
   btnCloseListSettings: document.getElementById('btn-close-list-settings'),
@@ -299,6 +300,7 @@ const state = {
   activeSection: 'browse', // 'browse' | 'lists'
   kanjiLists: loadKanjiLists(),
   activeListId: null,
+  listEditMode: false,
   inspectorListsOpen: false,
 
   gradeFilter: 'all',
@@ -1685,6 +1687,7 @@ function setActiveSection(section) {
     renderListsSection();
   } else {
     clearPendingDelete();
+    setListEditMode(false);
   }
 
   updateHeaderHeight();
@@ -1767,10 +1770,23 @@ function showCreateListForm(show) {
   }
 }
 
+function setListEditMode(editing) {
+  state.listEditMode = Boolean(editing);
+  if (els.listKanjiGrid) {
+    els.listKanjiGrid.classList.toggle('is-editing', state.listEditMode);
+  }
+  if (els.btnListEdit) {
+    els.btnListEdit.textContent = state.listEditMode ? 'Done' : 'Edit';
+    els.btnListEdit.classList.toggle('is-active', state.listEditMode);
+    els.btnListEdit.setAttribute('aria-pressed', String(state.listEditMode));
+  }
+}
+
 async function openListDetail(listId) {
   clearPendingDelete();
   state.activeListId = listId;
   setListSettingsOpen(false);
+  setListEditMode(false);
   if (els.listAddInput) els.listAddInput.value = '';
   if (els.listAddClear) els.listAddClear.hidden = true;
   if (els.listAddResults) {
@@ -1798,6 +1814,7 @@ async function openListDetail(listId) {
 function closeListDetail() {
   clearPendingDelete();
   setListSettingsOpen(false);
+  setListEditMode(false);
   setListAddTypeOpen(false);
   state.activeListId = null;
   renderListsSection();
@@ -1819,10 +1836,14 @@ function createListTileElement(char) {
   const meaning = item?.m?.[0] || '';
   const gradeLabel = item ? formatGradeShort(item.g) : '';
   const strokes = item?.s ?? '';
+  if (item) {
+    tile.setAttribute('aria-label', `${char}, ${meaning}, ${strokes} strokes`);
+  }
 
   tile.innerHTML = `
     <span class="tile-meta-top">
       <span class="tile-grade">${gradeLabel}</span>
+      <span class="tile-strokes">${strokes}</span>
     </span>
     <button
       type="button"
@@ -1832,7 +1853,7 @@ function createListTileElement(char) {
       aria-label="Remove ${escapeHtml(char)} from list"
     >&times;</button>
     <span class="tile-glyph" lang="ja">${escapeHtml(char)}</span>
-    <span class="tile-meaning">${escapeHtml(meaning || (strokes ? `${strokes} str` : 'Tap to inspect'))}</span>
+    <span class="tile-meaning">${escapeHtml(meaning || 'Tap to inspect')}</span>
   `;
   return tile;
 }
@@ -1842,11 +1863,20 @@ function renderListDetail(list) {
   els.listDetailTitle.textContent = list.name;
   els.listDetailCount.textContent = `${list.chars.length} kanji`;
 
-  els.listDetailEmpty.hidden = list.chars.length > 0;
-  els.listKanjiGrid.hidden = list.chars.length === 0;
+  const hasKanji = list.chars.length > 0;
+  if (!hasKanji && state.listEditMode) {
+    setListEditMode(false);
+  }
+  if (els.btnListEdit) {
+    els.btnListEdit.hidden = !hasKanji;
+  }
+
+  els.listDetailEmpty.hidden = hasKanji;
+  els.listKanjiGrid.hidden = !hasKanji;
+  els.listKanjiGrid.classList.toggle('is-editing', state.listEditMode);
   els.listKanjiGrid.innerHTML = '';
 
-  if (list.chars.length > 0) {
+  if (hasKanji) {
     const frag = document.createDocumentFragment();
     for (const ch of list.chars) {
       frag.appendChild(createListTileElement(ch));
@@ -2905,6 +2935,10 @@ function bindEvents() {
 
     els.btnListBack?.addEventListener('click', closeListDetail);
 
+    els.btnListEdit?.addEventListener('click', () => {
+      setListEditMode(!state.listEditMode);
+    });
+
     els.btnListSettings?.addEventListener('click', () => {
       const open = Boolean(els.listSettingsPanel?.hidden);
       setListSettingsOpen(open);
@@ -2991,7 +3025,7 @@ function bindEvents() {
     // Click or remove kanji tiles inside List Detail grid
     els.listKanjiGrid?.addEventListener('click', (e) => {
       const removeBtn = e.target.closest('[data-remove-from-list]');
-      if (removeBtn) {
+      if (removeBtn && state.listEditMode) {
         e.stopPropagation();
         const list = getActiveList();
         if (!list) return;

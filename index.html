@@ -289,21 +289,30 @@
               <span class="list-detail-count" id="list-detail-count">0 kanji</span>
             </div>
 
-            <button
-              type="button"
-              id="btn-list-settings"
-              class="nav-btn list-settings-btn"
-              title="List settings (rename or delete)"
-              aria-label="List settings"
-              aria-expanded="false"
-              aria-controls="list-settings-panel"
-            >
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                <circle cx="10" cy="4.8" r="1.6" fill="currentColor"/>
-                <circle cx="10" cy="10" r="1.6" fill="currentColor"/>
-                <circle cx="10" cy="15.2" r="1.6" fill="currentColor"/>
-              </svg>
-            </button>
+            <div class="list-detail-bar-actions">
+              <button
+                type="button"
+                id="btn-list-edit"
+                class="ctrl-btn ctrl-standalone list-edit-btn"
+                aria-pressed="false"
+                hidden
+              >Edit</button>
+              <button
+                type="button"
+                id="btn-list-settings"
+                class="nav-btn list-settings-btn"
+                title="List settings (rename or delete)"
+                aria-label="List settings"
+                aria-expanded="false"
+                aria-controls="list-settings-panel"
+              >
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <circle cx="10" cy="4.8" r="1.6" fill="currentColor"/>
+                  <circle cx="10" cy="10" r="1.6" fill="currentColor"/>
+                  <circle cx="10" cy="15.2" r="1.6" fill="currentColor"/>
+                </svg>
+              </button>
+            </div>
           </div>
 
           <!-- Collapsible List Settings Panel (Rename & Delete) -->
