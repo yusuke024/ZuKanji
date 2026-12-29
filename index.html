@@ -33,7 +33,15 @@
         </a>
       </div>
 
-      <div class="search-wrap" role="search">
+      <div class="section-tabs" id="section-tabs" data-section="browse" role="tablist" aria-label="App sections">
+        <button type="button" class="section-tab is-active" data-section="browse" role="tab" aria-selected="true">Browse</button>
+        <button type="button" class="section-tab" data-section="lists" role="tab" aria-selected="false">
+          <span>Lists</span>
+          <span class="section-tab-badge" id="nav-lists-count" hidden>0</span>
+        </button>
+      </div>
+
+      <div class="search-wrap" id="search-wrap" role="search">
         <svg class="search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
           <circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.8"/>
           <path d="M13.6 13.6L17.5 17.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
@@ -57,12 +65,19 @@
       </div>
 
       <div class="header-actions">
-        <button type="button" id="btn-scan-kanji" class="icon-btn scan-btn" title="Extract kanji from an image (BYOK AI)" aria-label="Scan kanji from image">
+        <button type="button" id="btn-scan-kanji" class="icon-btn scan-btn" data-ai-feature hidden title="Extract kanji from an image" aria-label="Extract kanji from image">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <path d="M3.5 7V5.2A1.7 1.7 0 0 1 5.2 3.5H7M13 3.5h1.8a1.7 1.7 0 0 1 1.7 1.7V7M16.5 13v1.8a1.7 1.7 0 0 1-1.7 1.7H13M7 16.5H5.2a1.7 1.7 0 0 1-1.7-1.7V13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
             <circle cx="10" cy="10" r="2.6" stroke="currentColor" stroke-width="1.5"/>
           </svg>
           <span>Scan</span>
+        </button>
+        <button type="button" id="btn-settings" class="icon-btn settings-btn" title="AI &amp; API Key Settings" aria-label="AI and API Key Settings">
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="2.6" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.15 1.15M13.65 13.65l1.15 1.15M14.8 5.2l-1.15 1.15M6.35 13.65L5.2 14.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <span class="settings-active-dot" id="settings-ai-dot" hidden aria-hidden="true"></span>
         </button>
         <button type="button" id="btn-install" class="icon-btn install-btn" hidden title="Install ZuKanji app">
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -79,7 +94,7 @@
       </div>
     </div>
 
-    <nav class="filter-bar" aria-label="Filter kanji by school grade">
+    <nav class="filter-bar" id="filter-bar" aria-label="Filter kanji by school grade">
       <div class="filter-scroll" id="grade-filters" role="tablist" aria-label="Grade filter">
         <button type="button" class="filter-pill is-active" data-grade="all" role="tab" aria-selected="true">All</button>
         <button type="button" class="filter-pill" data-grade="1" role="tab" aria-selected="false">Grade 1</button>
@@ -160,28 +175,162 @@
 
   <div class="workspace" id="workspace">
     <main class="grid-column" id="main-content">
-      <div class="kanji-grid" id="kanji-grid" role="list" aria-label="Kanji characters"></div>
+      <!-- Browse Section -->
+      <div id="browse-view">
+        <div class="kanji-grid" id="kanji-grid" role="list" aria-label="Kanji characters"></div>
 
-      <div class="grid-footer" id="grid-footer" hidden>
-        <span class="grid-footer-status" id="grid-footer-status"></span>
-        <button type="button" id="btn-load-more" class="btn-secondary">Load more</button>
+        <div class="grid-footer" id="grid-footer" hidden>
+          <span class="grid-footer-status" id="grid-footer-status"></span>
+          <button type="button" id="btn-load-more" class="btn-secondary">Load more</button>
+        </div>
+
+        <div class="grid-sentinel" id="grid-sentinel" aria-hidden="true"></div>
+
+        <div class="empty-state" id="empty-state" hidden>
+          <div class="empty-glyph" aria-hidden="true">無</div>
+          <h2 class="empty-title">No matching kanji</h2>
+          <p class="empty-copy">Try searching by English meaning, hiragana, katakana, romaji, or clear the active filter.</p>
+          <button type="button" id="btn-reset-empty" class="btn-secondary">Reset filters</button>
+        </div>
+
+        <div class="empty-state" id="error-state" hidden>
+          <div class="empty-glyph" aria-hidden="true">再</div>
+          <h2 class="empty-title">Couldn&rsquo;t load kanji data</h2>
+          <p class="empty-copy" id="error-copy">Check your connection and try again.</p>
+          <button type="button" id="btn-retry-load" class="btn-secondary">Retry</button>
+        </div>
       </div>
 
-      <div class="grid-sentinel" id="grid-sentinel" aria-hidden="true"></div>
+      <!-- Custom Kanji Lists Section -->
+      <section class="lists-view" id="lists-view" hidden aria-label="Custom kanji lists">
+        <!-- Lists Overview -->
+        <div id="lists-overview">
+          <div class="lists-header">
+            <div class="lists-header-text">
+              <h2 class="lists-heading">My Kanji Lists</h2>
+              <p class="lists-subheading">Build study sets, organize kanji from signs or books, and practice stroke order.</p>
+            </div>
+            <div class="lists-header-actions">
+              <button type="button" id="btn-lists-scan" class="ctrl-btn ctrl-standalone ai-feature-btn" data-ai-feature hidden>
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="M3.5 7V5.2A1.7 1.7 0 0 1 5.2 3.5H7M13 3.5h1.8a1.7 1.7 0 0 1 1.7 1.7V7M16.5 13v1.8a1.7 1.7 0 0 1-1.7 1.7H13M7 16.5H5.2a1.7 1.7 0 0 1-1.7-1.7V13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                  <circle cx="10" cy="10" r="2.5" stroke="currentColor" stroke-width="1.5"/>
+                </svg>
+                <span>Extract from Image</span>
+              </button>
+              <button type="button" id="btn-new-list" class="ctrl-btn ctrl-primary">
+                <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+                <span>New List</span>
+              </button>
+            </div>
+          </div>
 
-      <div class="empty-state" id="empty-state" hidden>
-        <div class="empty-glyph" aria-hidden="true">無</div>
-        <h2 class="empty-title">No matching kanji</h2>
-        <p class="empty-copy">Try searching by English meaning, hiragana, katakana, romaji, or clear the active filter.</p>
-        <button type="button" id="btn-reset-empty" class="btn-secondary">Reset filters</button>
-      </div>
+          <form class="list-create-form" id="list-create-form" hidden>
+            <input
+              type="text"
+              id="list-create-input"
+              class="scan-input list-name-input"
+              maxlength="60"
+              placeholder="List name (e.g. JLPT N3, Station Signs, Restaurant Menu…)"
+              autocomplete="off"
+              aria-label="New kanji list name"
+            >
+            <div class="list-form-actions">
+              <button type="submit" class="ctrl-btn ctrl-primary">Create</button>
+              <button type="button" id="btn-list-create-cancel" class="ctrl-btn ctrl-standalone">Cancel</button>
+            </div>
+          </form>
 
-      <div class="empty-state" id="error-state" hidden>
-        <div class="empty-glyph" aria-hidden="true">再</div>
-        <h2 class="empty-title">Couldn&rsquo;t load kanji data</h2>
-        <p class="empty-copy" id="error-copy">Check your connection and try again.</p>
-        <button type="button" id="btn-retry-load" class="btn-secondary">Retry</button>
-      </div>
+          <div class="lists-grid" id="lists-grid" role="list" aria-label="Your kanji lists"></div>
+
+          <div class="empty-state lists-empty" id="lists-empty" hidden>
+            <div class="empty-glyph" aria-hidden="true">帳</div>
+            <h3 class="empty-title">No kanji lists yet</h3>
+            <p class="empty-copy">Create a named list to group kanji for study, or save kanji straight from the detail view.</p>
+            <button type="button" id="btn-empty-create-list" class="ctrl-btn ctrl-primary">Create your first list</button>
+          </div>
+        </div>
+
+        <!-- Single List Detail View -->
+        <div id="list-detail-view" hidden>
+          <div class="list-detail-header">
+            <button type="button" id="btn-list-back" class="ctrl-btn ctrl-standalone list-back-btn">
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>All Lists</span>
+            </button>
+
+            <div class="list-detail-actions">
+              <button type="button" id="btn-list-detail-scan" class="ctrl-btn ctrl-standalone ai-feature-btn" data-ai-feature hidden>
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="M3.5 7V5.2A1.7 1.7 0 0 1 5.2 3.5H7M13 3.5h1.8a1.7 1.7 0 0 1 1.7 1.7V7M16.5 13v1.8a1.7 1.7 0 0 1-1.7 1.7H13M7 16.5H5.2a1.7 1.7 0 0 1-1.7-1.7V13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                  <circle cx="10" cy="10" r="2.5" stroke="currentColor" stroke-width="1.5"/>
+                </svg>
+                <span>Extract from Image</span>
+              </button>
+              <button type="button" id="btn-list-rename" class="ctrl-btn ctrl-standalone">Rename</button>
+              <button type="button" id="btn-list-delete" class="ctrl-btn ctrl-danger">Delete</button>
+            </div>
+          </div>
+
+          <div class="list-detail-title-row">
+            <h2 class="list-detail-title" id="list-detail-title"></h2>
+            <span class="list-detail-count" id="list-detail-count">0 kanji</span>
+          </div>
+
+          <form class="list-rename-form" id="list-rename-form" hidden>
+            <input
+              type="text"
+              id="list-rename-input"
+              class="scan-input list-name-input"
+              maxlength="60"
+              placeholder="List name"
+              autocomplete="off"
+              aria-label="Rename kanji list"
+            >
+            <div class="list-form-actions">
+              <button type="submit" class="ctrl-btn ctrl-primary">Save</button>
+              <button type="button" id="btn-list-rename-cancel" class="ctrl-btn ctrl-standalone">Cancel</button>
+            </div>
+          </form>
+
+          <div class="list-add-box" id="list-add-box">
+            <div class="list-add-input-wrap">
+              <svg class="search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+              <input
+                type="search"
+                id="list-add-input"
+                class="search-input list-add-input"
+                placeholder="Add kanji: search meaning, reading, or paste Japanese text…"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                aria-label="Search or paste kanji to add to this list"
+              >
+              <button type="button" id="list-add-clear" class="search-clear" hidden aria-label="Clear add kanji search">
+                <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+              </button>
+            </div>
+
+            <div class="list-add-results" id="list-add-results" hidden></div>
+          </div>
+
+          <div class="kanji-grid list-kanji-grid" id="list-kanji-grid" role="list" aria-label="Kanji in this list"></div>
+
+          <div class="empty-state lists-empty" id="list-detail-empty" hidden>
+            <div class="empty-glyph" aria-hidden="true">空</div>
+            <h3 class="empty-title">This list is empty</h3>
+            <p class="empty-copy">Search by meaning or reading above, paste any Japanese sentence to add its kanji, or bookmark kanji while browsing.</p>
+          </div>
+        </div>
+      </section>
     </main>
 
     <div class="inspector-backdrop" id="inspector-backdrop" hidden></div>
@@ -207,11 +356,48 @@
           <div class="inspector-badges" id="inspector-badges"></div>
         </div>
 
-        <button type="button" id="btn-close-inspector" class="nav-btn close-btn" title="Close (Esc)" aria-label="Close kanji details">
-          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-          </svg>
-        </button>
+        <div class="inspector-topbar-right">
+          <button
+            type="button"
+            id="btn-inspector-lists"
+            class="nav-btn inspector-list-btn"
+            title="Add or remove from kanji lists"
+            aria-label="Save kanji to list"
+            aria-expanded="false"
+            aria-controls="inspector-lists-popover"
+          >
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 2.5h8a1 1 0 0 1 1 1v10.2l-5-2.9-5 2.9V3.5a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            </svg>
+            <span class="inspector-list-count" id="inspector-list-count" hidden>0</span>
+          </button>
+          <button type="button" id="btn-close-inspector" class="nav-btn close-btn" title="Close (Esc)" aria-label="Close kanji details">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Save-to-List Popover -->
+      <div class="inspector-lists-popover" id="inspector-lists-popover" hidden>
+        <div class="popover-header">
+          <span class="popover-title">Save to Lists</span>
+          <button type="button" id="btn-close-inspector-lists" class="picker-link-btn">Done</button>
+        </div>
+        <div class="popover-list-items" id="inspector-lists-items"></div>
+        <form class="popover-new-list-form" id="popover-new-list-form">
+          <input
+            type="text"
+            id="popover-new-list-input"
+            class="scan-input popover-new-list-input"
+            maxlength="60"
+            placeholder="New list name…"
+            autocomplete="off"
+            aria-label="Create new list and add kanji"
+          >
+          <button type="submit" class="ctrl-btn ctrl-primary popover-create-btn">Add</button>
+        </form>
       </div>
 
       <div class="inspector-body" id="inspector-body">
@@ -440,12 +626,151 @@
     </div>
   </dialog>
 
+  <!-- Settings & Guided AI API Key Setup Modal -->
+  <dialog class="about-dialog settings-dialog" id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-header">
+      <div class="dialog-brand">
+        <span class="brand-seal brand-seal-sm settings-seal" aria-hidden="true">設</span>
+        <h2 id="settings-title">AI &amp; API Key Settings</h2>
+      </div>
+      <button type="button" id="btn-close-settings" class="nav-btn" aria-label="Close settings">&times;</button>
+    </div>
+
+    <div class="dialog-body settings-body">
+      <!-- Live AI status + one-button key removal -->
+      <div class="ai-status-card" id="ai-status-card">
+        <div class="ai-status-main">
+          <span class="scan-status-dot" id="ai-settings-dot" aria-hidden="true"></span>
+          <div class="ai-status-copy">
+            <strong class="ai-status-title" id="ai-settings-title">AI features are hidden</strong>
+            <span class="ai-status-sub" id="ai-settings-subtitle">Add an API key below to unlock AI buttons like Image Kanji Extraction.</span>
+          </div>
+        </div>
+        <button type="button" id="btn-ai-remove-key" class="ctrl-btn ctrl-danger settings-remove-btn" hidden>
+          Remove Key
+        </button>
+      </div>
+
+      <!-- Step 1: Select Vendor -->
+      <div class="settings-step">
+        <div class="settings-step-head">
+          <span class="step-badge">1</span>
+          <span class="settings-step-title">Select AI Vendor</span>
+        </div>
+
+        <div class="vendor-grid" id="ai-vendor-grid" role="radiogroup" aria-label="AI Vendor">
+          <button type="button" class="vendor-card is-selected" data-vendor="gemini" role="radio" aria-checked="true">
+            <span class="vendor-name">Google Gemini</span>
+            <span class="vendor-tag">Fast &amp; free tier</span>
+          </button>
+          <button type="button" class="vendor-card" data-vendor="openai" role="radio" aria-checked="false">
+            <span class="vendor-name">OpenAI (GPT)</span>
+            <span class="vendor-tag">GPT-4o &amp; 4.1 vision</span>
+          </button>
+          <button type="button" class="vendor-card" data-vendor="anthropic" role="radio" aria-checked="false">
+            <span class="vendor-name">Anthropic (Claude)</span>
+            <span class="vendor-tag">Claude 4.5 vision</span>
+          </button>
+          <button type="button" class="vendor-card" data-vendor="custom" role="radio" aria-checked="false">
+            <span class="vendor-name">Custom / Local</span>
+            <span class="vendor-tag">OpenRouter, Ollama</span>
+          </button>
+        </div>
+
+        <div class="scan-field settings-sub-field" id="ai-base-url-row" hidden>
+          <label class="scan-label" for="ai-base-url">Base URL (OpenAI-compatible)</label>
+          <input
+            type="url"
+            id="ai-base-url"
+            class="scan-input"
+            placeholder="https://openrouter.ai/api/v1"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+          >
+          <label class="settings-checkbox-row" for="ai-custom-no-key">
+            <input type="checkbox" id="ai-custom-no-key">
+            <span>Local server without API key (e.g. Ollama / LM Studio)</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Step 2: Enter API Key + Retrieval Guide -->
+      <div class="settings-step">
+        <div class="settings-step-head">
+          <span class="step-badge">2</span>
+          <label class="settings-step-title" for="ai-api-key">Add API Key</label>
+          <button type="button" id="btn-ai-toggle-key" class="picker-link-btn scan-inline-btn settings-step-action">Show</button>
+        </div>
+
+        <input
+          type="password"
+          id="ai-api-key"
+          class="scan-input"
+          placeholder="Paste your API key"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+        >
+
+        <div class="ai-guide-card" id="ai-key-guide">
+          <div class="ai-guide-top">
+            <span class="ai-guide-heading" id="ai-guide-heading">How to get a Google Gemini API key</span>
+            <a id="ai-guide-link" class="ai-guide-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">
+              Open Google AI Studio &nearr;
+            </a>
+          </div>
+          <ol class="ai-guide-steps" id="ai-guide-steps"></ol>
+          <p class="scan-privacy-note">
+            Stored only in your browser&rsquo;s local storage and sent directly to your chosen vendor — never through a ZuKanji server.
+          </p>
+        </div>
+      </div>
+
+      <!-- Step 3: Select Model -->
+      <div class="settings-step">
+        <div class="settings-step-head">
+          <span class="step-badge">3</span>
+          <label class="settings-step-title" for="ai-model-select">Choose Model</label>
+          <button type="button" id="btn-ai-fetch-models" class="picker-link-btn scan-inline-btn settings-step-action">Fetch live models</button>
+        </div>
+
+        <select id="ai-model-select" class="scan-input settings-select" aria-label="Select AI model"></select>
+
+        <input
+          type="text"
+          id="ai-model-custom"
+          class="scan-input settings-sub-field"
+          hidden
+          placeholder="Enter exact model ID (e.g. gemini-2.5-flash)"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          aria-label="Custom model ID"
+        >
+
+        <p class="scan-privacy-note" id="ai-settings-status"></p>
+      </div>
+
+      <!-- Unlocked AI Tools Callout (shown only once API key is set) -->
+      <div class="ai-unlocked-bar" id="ai-unlocked-bar" data-ai-feature hidden>
+        <div class="ai-unlocked-text">
+          <strong>AI buttons are now unlocked</strong>
+          <span>Try extracting kanji from a sign, menu, or book photo.</span>
+        </div>
+        <button type="button" id="btn-settings-try-scan" class="ctrl-btn ctrl-primary">
+          Extract from Image
+        </button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Scan Kanji from Image (BYOK Vision AI) -->
   <dialog class="about-dialog scan-dialog" id="scan-dialog" aria-labelledby="scan-title">
     <div class="dialog-header">
       <div class="dialog-brand">
         <span class="brand-seal brand-seal-sm scan-seal" aria-hidden="true">写</span>
-        <h2 id="scan-title">Scan Kanji from Image</h2>
+        <h2 id="scan-title">Extract Kanji from Image</h2>
       </div>
       <button type="button" id="btn-close-scan" class="nav-btn" aria-label="Close scanner">&times;</button>
     </div>
@@ -457,76 +782,9 @@
           <span class="scan-status-dot" id="scan-status-dot" aria-hidden="true"></span>
           <span class="scan-model-summary" id="scan-model-summary">Configure AI model</span>
         </div>
-        <button type="button" id="btn-toggle-ai-settings" class="comp-action-btn" aria-expanded="false" aria-controls="scan-settings-panel">
+        <button type="button" id="btn-scan-open-settings" class="comp-action-btn">
           Settings
         </button>
-      </div>
-
-      <!-- Collapsible BYOK Provider & Model Settings -->
-      <div class="scan-settings" id="scan-settings-panel" hidden>
-        <div class="scan-field">
-          <label class="scan-label" for="ai-provider">Provider</label>
-          <select id="ai-provider" class="scan-input">
-            <option value="gemini">Google Gemini</option>
-            <option value="openai">OpenAI (GPT)</option>
-            <option value="anthropic">Anthropic (Claude)</option>
-            <option value="custom">Custom (OpenAI-compatible)</option>
-          </select>
-        </div>
-
-        <div class="scan-field" id="ai-base-url-row" hidden>
-          <label class="scan-label" for="ai-base-url">Base URL</label>
-          <input
-            type="url"
-            id="ai-base-url"
-            class="scan-input"
-            placeholder="https://openrouter.ai/api/v1"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-          >
-        </div>
-
-        <div class="scan-field">
-          <div class="scan-label-row">
-            <label class="scan-label" for="ai-model">Model</label>
-            <button type="button" id="btn-ai-fetch-models" class="picker-link-btn scan-inline-btn">Fetch list</button>
-          </div>
-          <input
-            type="text"
-            id="ai-model"
-            class="scan-input"
-            list="ai-model-list"
-            placeholder="e.g. gemini-2.5-flash"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-          >
-          <datalist id="ai-model-list"></datalist>
-        </div>
-
-        <div class="scan-field">
-          <div class="scan-label-row">
-            <label class="scan-label" for="ai-api-key">API Key</label>
-            <div class="scan-key-actions">
-              <button type="button" id="btn-ai-toggle-key" class="picker-link-btn scan-inline-btn">Show</button>
-              <button type="button" id="btn-ai-clear-key" class="picker-link-btn scan-inline-btn">Clear</button>
-            </div>
-          </div>
-          <input
-            type="password"
-            id="ai-api-key"
-            class="scan-input"
-            placeholder="Paste your API key"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-          >
-        </div>
-
-        <p class="scan-privacy-note" id="ai-settings-status">
-          Saved only in your browser&rsquo;s local storage and sent directly to your chosen provider.
-        </p>
       </div>
 
       <!-- Hidden file input (supports camera or gallery on mobile) -->
@@ -564,9 +822,35 @@
       <div class="scan-results" id="scan-results" hidden>
         <div class="scan-results-header">
           <h3 class="scan-results-title" id="scan-results-title">Extracted Kanji</h3>
-          <button type="button" id="btn-scan-apply-grid" class="ctrl-btn ctrl-primary scan-apply-btn" hidden>
-            Filter Grid
-          </button>
+          <div class="scan-results-actions">
+            <button type="button" id="btn-scan-save-list" class="ctrl-btn ctrl-standalone scan-apply-btn" hidden>
+              Save to List
+            </button>
+            <button type="button" id="btn-scan-apply-grid" class="ctrl-btn ctrl-primary scan-apply-btn" hidden>
+              Filter Grid
+            </button>
+          </div>
+        </div>
+
+        <!-- Inline Save-to-List Picker inside Scan Results -->
+        <div class="scan-save-list-panel" id="scan-save-list-panel" hidden>
+          <div class="scan-save-list-row" id="scan-save-existing-wrap">
+            <select id="scan-save-list-select" class="scan-input scan-save-select" aria-label="Choose list to save extracted kanji"></select>
+            <button type="button" id="btn-scan-save-existing" class="ctrl-btn ctrl-primary scan-apply-btn">Add</button>
+          </div>
+          <form class="scan-save-list-row" id="scan-save-new-form">
+            <input
+              type="text"
+              id="scan-save-new-input"
+              class="scan-input scan-save-input"
+              maxlength="60"
+              placeholder="Or create new list name…"
+              autocomplete="off"
+              aria-label="Create new list from extracted kanji"
+            >
+            <button type="submit" class="ctrl-btn ctrl-standalone scan-apply-btn">Create</button>
+          </form>
+          <span class="scan-save-feedback" id="scan-save-feedback" hidden></span>
         </div>
 
         <div class="scan-kanji-grid" id="scan-kanji-grid" role="list" aria-label="Extracted kanji characters"></div>

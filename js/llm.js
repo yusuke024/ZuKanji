@@ -11,38 +11,78 @@ export const PROVIDERS = {
     id: 'gemini',
     label: 'Google Gemini',
     shortLabel: 'Gemini',
+    tagline: 'Fast & generous free tier',
     defaultModel: 'gemini-2.5-flash',
     presets: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
     keyPlaceholder: 'AIza…',
     requiresKey: true,
+    guide: {
+      url: 'https://aistudio.google.com/apikey',
+      urlLabel: 'Open Google AI Studio',
+      steps: [
+        'Sign in with your Google account in Google AI Studio (or Google Cloud Credentials).',
+        'Click "Create API key" and copy the key starting with AIza…',
+        'Paste it above. Tip: in GCP you can restrict the key to Generative Language API and this site.',
+      ],
+    },
   },
   openai: {
     id: 'openai',
     label: 'OpenAI (GPT)',
     shortLabel: 'OpenAI',
+    tagline: 'GPT-4o & GPT-4.1 vision',
     defaultModel: 'gpt-4o-mini',
     presets: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1'],
     keyPlaceholder: 'sk-…',
     requiresKey: true,
+    guide: {
+      url: 'https://platform.openai.com/api-keys',
+      urlLabel: 'Open OpenAI API Keys',
+      steps: [
+        'Sign in to OpenAI Platform and ensure API billing credits are available.',
+        'Click "Create new secret key" and copy the key starting with sk-…',
+        'Paste it above, then pick a vision-capable model like gpt-4o-mini or gpt-4.1-mini.',
+      ],
+    },
   },
   anthropic: {
     id: 'anthropic',
     label: 'Anthropic (Claude)',
     shortLabel: 'Claude',
+    tagline: 'Claude 4.5 vision OCR',
     defaultModel: 'claude-sonnet-4-5',
     presets: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-opus-4-5', 'claude-3-5-sonnet-latest'],
     keyPlaceholder: 'sk-ant-…',
     requiresKey: true,
+    guide: {
+      url: 'https://console.anthropic.com/settings/keys',
+      urlLabel: 'Open Anthropic Console',
+      steps: [
+        'Sign in to the Anthropic Console and open Settings → API Keys.',
+        'Click "Create Key" and copy the key starting with sk-ant-…',
+        'Paste it above. Direct browser requests are supported automatically.',
+      ],
+    },
   },
   custom: {
     id: 'custom',
-    label: 'Custom (OpenAI-compatible)',
+    label: 'Custom / Local',
     shortLabel: 'Custom',
+    tagline: 'OpenRouter, Groq, Ollama',
     defaultModel: 'google/gemini-2.5-flash',
     defaultBaseUrl: 'https://openrouter.ai/api/v1',
     presets: ['google/gemini-2.5-flash', 'openai/gpt-4o-mini', 'anthropic/claude-sonnet-4.5'],
-    keyPlaceholder: 'Optional for local Ollama / LM Studio',
+    keyPlaceholder: 'Paste key (or enable local no-key mode)',
     requiresKey: false,
+    guide: {
+      url: 'https://openrouter.ai/keys',
+      urlLabel: 'Open OpenRouter Keys',
+      steps: [
+        'Enter any OpenAI-compatible Base URL (e.g. https://openrouter.ai/api/v1 or http://localhost:11434/v1).',
+        'Paste your provider API key, or check "Local server without API key" for Ollama / LM Studio.',
+        'Click "Fetch models" or select/type a vision model ID below.',
+      ],
+    },
   },
 };
 
@@ -71,6 +111,7 @@ function createDefaultConfig() {
       custom: PROVIDERS.custom.defaultModel,
     },
     customBaseUrl: PROVIDERS.custom.defaultBaseUrl,
+    customLocalNoKey: false,
   };
 }
 
@@ -88,6 +129,7 @@ export function loadAiConfig() {
       customBaseUrl: typeof parsed.customBaseUrl === 'string' && parsed.customBaseUrl.trim()
         ? parsed.customBaseUrl.trim()
         : defaults.customBaseUrl,
+      customLocalNoKey: Boolean(parsed.customLocalNoKey),
     };
   } catch {
     return defaults;
@@ -111,14 +153,38 @@ export function clearAiConfig() {
   return createDefaultConfig();
 }
 
+export function clearAllApiKeys(config) {
+  const next = {
+    ...(config || createDefaultConfig()),
+    apiKeys: {
+      gemini: '',
+      openai: '',
+      anthropic: '',
+      custom: '',
+    },
+    customLocalNoKey: false,
+  };
+  saveAiConfig(next);
+  return next;
+}
+
 export function getActiveProviderState(config) {
-  const providerId = PROVIDERS[config.provider] ? config.provider : 'gemini';
+  const providerId = PROVIDERS[config?.provider] ? config.provider : 'gemini';
   const spec = PROVIDERS[providerId];
-  const apiKey = (config.apiKeys?.[providerId] || '').trim();
-  const model = (config.models?.[providerId] || spec.defaultModel).trim();
-  const baseUrl = (config.customBaseUrl || PROVIDERS.custom.defaultBaseUrl).trim().replace(/\/+$/, '');
-  const isReady = Boolean(model) && (!spec.requiresKey || Boolean(apiKey)) && (providerId !== 'custom' || Boolean(baseUrl));
-  return { providerId, spec, apiKey, model, baseUrl, isReady };
+  const apiKey = (config?.apiKeys?.[providerId] || '').trim();
+  const model = (config?.models?.[providerId] || spec.defaultModel).trim();
+  const baseUrl = (config?.customBaseUrl || PROVIDERS.custom.defaultBaseUrl).trim().replace(/\/+$/, '');
+  const customLocalNoKey = Boolean(config?.customLocalNoKey);
+  const hasAuth = providerId === 'custom'
+    ? Boolean(baseUrl) && (Boolean(apiKey) || customLocalNoKey)
+    : Boolean(apiKey);
+  const isReady = Boolean(model) && hasAuth;
+  const hasAnySavedKey = Object.values(config?.apiKeys || {}).some((k) => Boolean(String(k || '').trim())) || customLocalNoKey;
+  return { providerId, spec, apiKey, model, baseUrl, customLocalNoKey, hasAuth, isReady, hasAnySavedKey };
+}
+
+export function isAiConfigured(config) {
+  return getActiveProviderState(config).isReady;
 }
 
 /**
