@@ -96,6 +96,9 @@ const els = {
   btnFilterBookmarked: document.getElementById('btn-filter-bookmarked'),
   filterBookmarkedBadge: document.getElementById('filter-bookmarked-badge'),
   btnFilterLearned: document.getElementById('btn-filter-learned'),
+  iconLearnedCheck: document.getElementById('icon-learned-check'),
+  iconLearnedUnlearned: document.getElementById('icon-learned-unlearned'),
+  filterLearnedText: document.getElementById('filter-learned-text'),
   filterLearnedBadge: document.getElementById('filter-learned-badge'),
   activeComponentChips: document.getElementById('active-component-chips'),
   componentPicker: document.getElementById('component-picker'),
@@ -166,6 +169,7 @@ const els = {
   btnInspectorBookmark: document.getElementById('btn-inspector-bookmark'),
   inspectorBookmarkLabel: document.getElementById('inspector-bookmark-label'),
   btnInspectorLists: document.getElementById('btn-inspector-lists'),
+  inspectorListsLabel: document.getElementById('inspector-lists-label'),
   inspectorListCount: document.getElementById('inspector-list-count'),
   inspectorListsPopover: document.getElementById('inspector-lists-popover'),
   btnCloseInspectorLists: document.getElementById('btn-close-inspector-lists'),
@@ -324,7 +328,7 @@ const state = {
 
   gradeFilter: 'all',
   filterBookmarked: false,
-  filterLearned: false,
+  filterLearned: 'all', // 'all' | 'learned' | 'unlearned'
   selectedComponents: [], // [{ glyph, display }]
   scannedKanji: [],       // unique kanji chars extracted from uploaded image (grid filter)
   pickerOpen: false,
@@ -772,7 +776,7 @@ function updateResultCountLabel() {
   const isUnfilteredAll =
     state.gradeFilter === 'all' &&
     !state.filterBookmarked &&
-    !state.filterLearned &&
+    state.filterLearned === 'all' &&
     !state.searchQuery.trim() &&
     state.selectedComponents.length === 0 &&
     state.scannedKanji.length === 0 &&
@@ -816,7 +820,11 @@ function applyFiltersAndSort({ preserveScroll = false } = {}) {
       return false;
     }
 
-    if (state.filterLearned && !state.learnedKanji.has(item.k)) {
+    if (state.filterLearned === 'learned' && !state.learnedKanji.has(item.k)) {
+      return false;
+    }
+
+    if (state.filterLearned === 'unlearned' && state.learnedKanji.has(item.k)) {
       return false;
     }
 
@@ -863,7 +871,7 @@ function applyFiltersAndSort({ preserveScroll = false } = {}) {
     state.sortBy === 'grade' &&
     !q &&
     !state.filterBookmarked &&
-    !state.filterLearned &&
+    state.filterLearned === 'all' &&
     comps.length === 0 &&
     scanned.length === 0 &&
     state.renderedCount > 0 &&
@@ -1618,7 +1626,7 @@ function clearComponentFilters() {
 function resetAllFilters() {
   state.gradeFilter = 'all';
   state.filterBookmarked = false;
-  state.filterLearned = false;
+  state.filterLearned = 'all';
   state.selectedComponents = [];
   state.scannedKanji = [];
   state.searchQuery = '';
@@ -2061,12 +2069,37 @@ function syncStatusFilterPills() {
     els.filterBookmarkedBadge.textContent = String(bookmarkCount);
   }
 
+  const learnedMode = state.filterLearned; // 'all' | 'learned' | 'unlearned'
+  const isUnlearned = learnedMode === 'unlearned';
   if (els.btnFilterLearned) {
-    els.btnFilterLearned.classList.toggle('is-active', state.filterLearned);
-    els.btnFilterLearned.setAttribute('aria-pressed', String(state.filterLearned));
+    els.btnFilterLearned.dataset.learnedFilter = learnedMode;
+    els.btnFilterLearned.classList.toggle('is-active', learnedMode !== 'all');
+    els.btnFilterLearned.setAttribute('aria-pressed', String(learnedMode !== 'all'));
+    els.btnFilterLearned.title = learnedMode === 'learned'
+      ? 'Showing learned kanji (click for not learned)'
+      : isUnlearned
+        ? 'Showing not learned kanji (click to clear filter)'
+        : 'Filter by learned status: All → Learned → Not learned';
+    els.btnFilterLearned.setAttribute(
+      'aria-label',
+      learnedMode === 'learned'
+        ? 'Learned filter: showing learned kanji'
+        : isUnlearned
+          ? 'Learned filter: showing not learned kanji'
+          : 'Filter by learned status'
+    );
+  }
+  if (els.iconLearnedCheck) {
+    els.iconLearnedCheck.toggleAttribute('hidden', isUnlearned);
+  }
+  if (els.iconLearnedUnlearned) {
+    els.iconLearnedUnlearned.toggleAttribute('hidden', !isUnlearned);
+  }
+  if (els.filterLearnedText) {
+    els.filterLearnedText.textContent = isUnlearned ? 'Not learned' : 'Learned';
   }
   if (els.filterLearnedBadge) {
-    els.filterLearnedBadge.hidden = learnedCount === 0;
+    els.filterLearnedBadge.hidden = isUnlearned || learnedCount === 0;
     els.filterLearnedBadge.textContent = String(learnedCount);
   }
 }
@@ -2127,7 +2160,7 @@ function toggleKanjiLearned(char) {
   syncInspectorStatusButtons();
   syncStatusFilterPills();
   syncTilesForChar(char);
-  if (state.filterLearned) {
+  if (state.filterLearned !== 'all') {
     applyFiltersAndSort({ preserveScroll: true });
   }
 }
@@ -2153,11 +2186,15 @@ function syncInspectorListsButton() {
   const char = state.selectedChar;
   if (!char) {
     els.btnInspectorLists.classList.remove('is-saved');
+    if (els.inspectorListsLabel) els.inspectorListsLabel.textContent = 'Add to List';
     if (els.inspectorListCount) els.inspectorListCount.hidden = true;
     return;
   }
   const containing = getListsContainingChar(state.kanjiLists, char);
   els.btnInspectorLists.classList.toggle('is-saved', containing.length > 0);
+  if (els.inspectorListsLabel) {
+    els.inspectorListsLabel.textContent = containing.length > 0 ? 'Lists' : 'Add to List';
+  }
   if (els.inspectorListCount) {
     els.inspectorListCount.hidden = containing.length === 0;
     els.inspectorListCount.textContent = String(containing.length);
@@ -3457,10 +3494,15 @@ function bindEvents() {
   });
 
   els.btnFilterLearned?.addEventListener('click', async () => {
-    state.filterLearned = !state.filterLearned;
+    const nextMode = state.filterLearned === 'all'
+      ? 'learned'
+      : state.filterLearned === 'learned'
+        ? 'unlearned'
+        : 'all';
+    state.filterLearned = nextMode;
     syncStatusFilterPills();
     applyFiltersAndSort();
-    if (state.filterLearned && state.learnedKanji.size > 0) {
+    if (nextMode === 'learned' && state.learnedKanji.size > 0) {
       await ensureAllChunksLoaded(() => applyFiltersAndSort());
       applyFiltersAndSort();
     }

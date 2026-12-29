@@ -744,24 +744,34 @@ html.is-drawing textarea {
   color: var(--primary-container);
 }
 
-.filter-pill-learned.is-active {
+.filter-pill-learned[data-learned-filter='learned'] {
   background: var(--matcha);
   border-color: var(--ink-border);
   color: #FFFFFF;
 }
 
-[data-theme='dark'] .filter-pill-learned.is-active {
+[data-theme='dark'] .filter-pill-learned[data-learned-filter='learned'] {
   color: #0F0E0A;
 }
 
-.filter-pill-learned.is-active .picker-count-badge {
+.filter-pill-learned[data-learned-filter='learned'] .picker-count-badge {
   background: #FFFFFF;
   color: #2E663C;
 }
 
-[data-theme='dark'] .filter-pill-learned.is-active .picker-count-badge {
+[data-theme='dark'] .filter-pill-learned[data-learned-filter='learned'] .picker-count-badge {
   background: #0F0E0A;
   color: var(--matcha);
+}
+
+.filter-pill-learned[data-learned-filter='unlearned'] {
+  background: var(--ink-primary);
+  border-color: var(--ink-border);
+  color: var(--bg-surface);
+}
+
+.filter-pill-learned[data-learned-filter='unlearned'] .picker-count-badge {
+  display: none;
 }
 
 .active-chips {
@@ -1391,9 +1401,9 @@ html.is-drawing textarea {
 
 .inspector-status-bar {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  padding: 8px 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px 12px;
   border-bottom: 1.5px solid var(--border-hairline);
   background: var(--bg-paper-low);
   flex-shrink: 0;
@@ -1403,17 +1413,19 @@ html.is-drawing textarea {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
   height: 34px;
-  padding: 0 10px;
+  padding: 0 6px;
   border-radius: 0;
   border: 2px solid var(--ink-border);
   background: var(--bg-surface);
   color: var(--ink-primary);
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.01em;
+  white-space: nowrap;
   box-shadow: var(--shadow-sm);
   cursor: pointer;
   transition: transform var(--dur-state) var(--ease-state), box-shadow var(--dur-state) var(--ease-state), background-color var(--dur-state) var(--ease-state), border-color var(--dur-state) var(--ease-state), color var(--dur-state) var(--ease-state);
@@ -1431,8 +1443,8 @@ html.is-drawing textarea {
 }
 
 .status-toggle-btn svg {
-  width: 14px;
-  height: 14px;
+  width: 13.5px;
+  height: 13.5px;
   flex-shrink: 0;
 }
 
@@ -1465,6 +1477,17 @@ html.is-drawing textarea {
 
 .status-toggle-bookmark.is-active:hover {
   box-shadow: 3px 3px 0px var(--shu-border);
+}
+
+.status-toggle-lists.is-saved {
+  background: var(--ai-soft);
+  border-color: var(--ai-border);
+  color: var(--ai);
+  box-shadow: 2px 2px 0px var(--ai-border);
+}
+
+.status-toggle-lists.is-saved:hover {
+  box-shadow: 3px 3px 0px var(--ai-border);
 }
 
 .inspector-nav,
@@ -1590,37 +1613,31 @@ html.is-drawing textarea {
   display: none;
 }
 
-/* Inspector Save-to-List Button & Popover */
-.inspector-list-btn {
-  position: relative;
-}
-
-.inspector-list-btn.is-saved {
-  background: var(--primary-container);
-  color: #FFFFFF;
-}
-
-.inspector-list-btn.is-saved svg path {
-  fill: currentColor;
-}
-
+/* Inspector Save-to-List Inline Count & Popover */
 .inspector-list-count {
-  position: absolute;
-  top: -6px;
-  right: -6px;
+  display: inline-grid;
+  place-items: center;
   min-width: 17px;
   height: 17px;
   padding: 0 4px;
   border-radius: 0;
-  background: var(--ink-primary);
-  border: 1.5px solid var(--bg-surface);
-  color: var(--bg-surface);
+  background: var(--ai);
+  color: #FFFFFF;
   font-family: var(--font-display);
   font-size: 10px;
   font-weight: 700;
-  line-height: 14px;
+  line-height: 1;
   text-align: center;
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+[data-theme='dark'] .inspector-list-count {
+  color: #0F0E0A;
+}
+
+.inspector-list-count[hidden] {
+  display: none;
 }
 
 .inspector-lists-popover {
@@ -4515,6 +4532,10 @@ html.is-drawing textarea {
 
   .filter-pill-status .filter-pill-text {
     display: none;
+  }
+
+  .filter-pill-learned[data-learned-filter='unlearned'] .filter-pill-text {
+    display: inline;
   }
 
   .result-count {

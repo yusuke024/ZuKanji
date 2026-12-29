@@ -164,14 +164,19 @@
           type="button"
           id="btn-filter-learned"
           class="filter-pill filter-pill-status filter-pill-learned"
+          data-learned-filter="all"
           aria-pressed="false"
-          title="Filter learned kanji"
-          aria-label="Filter learned kanji"
+          title="Filter by learned status: All → Learned → Not learned"
+          aria-label="Filter by learned status"
         >
-          <svg class="pill-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <svg id="icon-learned-check" class="pill-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="M3.2 8.4L6.5 11.7L12.8 4.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
-          <span class="filter-pill-text">Learned</span>
+          <svg id="icon-learned-unlearned" class="pill-icon" viewBox="0 0 16 16" fill="none" hidden aria-hidden="true">
+            <circle cx="8" cy="8" r="5.2" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M5.4 8h5.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <span class="filter-pill-text" id="filter-learned-text">Learned</span>
           <span id="filter-learned-badge" class="picker-count-badge" hidden>0</span>
         </button>
 
@@ -474,20 +479,6 @@
         </div>
 
         <div class="inspector-topbar-right">
-          <button
-            type="button"
-            id="btn-inspector-lists"
-            class="nav-btn inspector-list-btn"
-            title="Add or remove from kanji lists"
-            aria-label="Save kanji to list"
-            aria-expanded="false"
-            aria-controls="inspector-lists-popover"
-          >
-            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M2.5 4h7.5M2.5 8h6M2.5 12h4.5M12 8.5v5M9.5 11h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-            </svg>
-            <span class="inspector-list-count" id="inspector-list-count" hidden>0</span>
-          </button>
           <button type="button" id="btn-close-inspector" class="nav-btn close-btn" title="Close (Esc)" aria-label="Close kanji details">
             <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M4 4L12 12M12 4L4 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
@@ -496,7 +487,7 @@
         </div>
       </div>
 
-      <!-- Quick Study Status Bar: Mark Learned & Bookmark -->
+      <!-- Quick Study Status Bar: Mark Learned, Bookmark & Add to List -->
       <div class="inspector-status-bar" id="inspector-status-bar">
         <button
           type="button"
@@ -522,6 +513,22 @@
             <path d="M4 2.5h8a1 1 0 0 1 1 1v10.2l-5-2.9-5 2.9V3.5a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
           </svg>
           <span id="inspector-bookmark-label">Bookmark</span>
+        </button>
+
+        <button
+          type="button"
+          id="btn-inspector-lists"
+          class="status-toggle-btn status-toggle-lists"
+          title="Add or remove from kanji lists"
+          aria-label="Add kanji to list"
+          aria-expanded="false"
+          aria-controls="inspector-lists-popover"
+        >
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2.5 4h7.5M2.5 8h6M2.5 12h4.5M12 8.5v5M9.5 11h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <span id="inspector-lists-label">Add to List</span>
+          <span class="inspector-list-count" id="inspector-list-count" hidden>0</span>
         </button>
       </div>
 
