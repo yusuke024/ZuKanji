@@ -207,6 +207,10 @@ const els = {
   detailSentences: document.getElementById('detail-sentences'),
 
   btnScanKanji: document.getElementById('btn-scan-kanji'),
+  btnThemeToggle: document.getElementById('btn-theme-toggle'),
+  iconThemeDark: document.getElementById('icon-theme-dark'),
+  iconThemeLight: document.getElementById('icon-theme-light'),
+  metaThemeColor: document.getElementById('meta-theme-color'),
   btnSettings: document.getElementById('btn-settings'),
   settingsAiDot: document.getElementById('settings-ai-dot'),
   btnInstall: document.getElementById('btn-install'),
@@ -3444,6 +3448,39 @@ function bindEvents() {
     if (hashChar) {
       selectKanji(hashChar, { updateHash: false });
     }
+  });
+
+  // Light / Dark theme toggle (Shōnen Print light & dark palettes)
+  const applyTheme = (theme, { persist = false } = {}) => {
+    const isDark = theme === 'dark';
+    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+    if (els.iconThemeDark) els.iconThemeDark.toggleAttribute('hidden', isDark);
+    if (els.iconThemeLight) els.iconThemeLight.toggleAttribute('hidden', !isDark);
+    if (els.btnThemeToggle) {
+      els.btnThemeToggle.setAttribute(
+        'aria-label',
+        isDark ? 'Switch to light theme' : 'Switch to dark theme'
+      );
+      els.btnThemeToggle.title = isDark ? 'Switch to light theme' : 'Switch to dark theme';
+    }
+    if (els.metaThemeColor) {
+      els.metaThemeColor.setAttribute('content', isDark ? '#14130F' : '#FDF9F1');
+    }
+    if (persist) {
+      try {
+        localStorage.setItem('zukanji_theme_v1', isDark ? 'dark' : 'light');
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
+
+  const initialTheme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+  applyTheme(initialTheme, { persist: false });
+
+  els.btnThemeToggle?.addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next, { persist: true });
   });
 
   // Initial sync of gated AI buttons and custom lists badge
