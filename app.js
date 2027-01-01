@@ -10,9 +10,11 @@ import {
   isAiConfigured,
   prepareImageForVision,
   extractKanjiFromImage,
+  recognizeHandwrittenKanji,
   fetchProviderModels,
   pickDefaultFetchedModel,
 } from './js/llm.js';
+import { KanjiRecognizer, renderStrokesToJpeg } from './js/recognizer.js';
 import {
   loadKanjiLists,
   saveKanjiLists,
@@ -300,6 +302,24 @@ const els = {
   scanKanjiGrid: document.getElementById('scan-kanji-grid'),
   scanDetectedTextWrap: document.getElementById('scan-detected-text-wrap'),
   scanDetectedText: document.getElementById('scan-detected-text'),
+
+  // Draw to Find Kanji dialog
+  btnDrawSearch: document.getElementById('btn-draw-search'),
+  drawDialog: document.getElementById('draw-dialog'),
+  btnCloseDraw: document.getElementById('btn-close-draw'),
+  drawResultsLabel: document.getElementById('draw-results-label'),
+  drawResultsBadge: document.getElementById('draw-results-badge'),
+  drawCandidates: document.getElementById('draw-candidates'),
+  drawError: document.getElementById('draw-error'),
+  drawPad: document.getElementById('draw-pad'),
+  drawSvg: document.getElementById('draw-svg'),
+  drawStrokesLayer: document.getElementById('draw-strokes-layer'),
+  drawActivePath: document.getElementById('draw-active-path'),
+  drawStrokeCount: document.getElementById('draw-stroke-count'),
+  btnDrawUndo: document.getElementById('btn-draw-undo'),
+  btnDrawClear: document.getElementById('btn-draw-clear'),
+  btnDrawAi: document.getElementById('btn-draw-ai'),
+  btnDrawAiLabel: document.getElementById('btn-draw-ai-label'),
 };
 
 // Application state
@@ -348,6 +368,15 @@ const state = {
   aiModelsLoading: false,
   aiModelsFetchTimer: null,
   aiModelsAbortController: null,
+
+  drawStrokes: [],
+  drawActivePointerId: null,
+  drawActivePoints: [],
+  drawLastCandidates: [],
+  drawLastSource: 'offline',
+  drawAiBusy: false,
+  drawAiAbortController: null,
+  recognizerPromise: null,
 
   filtered: [],
   renderedCount: 0,
@@ -2929,6 +2958,283 @@ async function applyScannedKanjiToGrid() {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+/* ==========================================================================
+   Draw to Find Kanji (Instant Offline KanjiVG + Optional Vision AI Fallback)
+   ========================================================================== */
+
+const DRAW_SVG_NS = 'http://www.w3.org/2000/svg';
+const DRAW_VIEWBOX_SIZE = 256;
+const recognizer = new KanjiRecognizer();
+
+function showDrawError(message) {
+  if (!els.drawError) return;
+  if (!message) {
+    els.drawError.hidden = true;
+    els.drawError.textContent = '';
+    return;
+  }
+  els.drawError.hidden = false;
+  els.drawError.textContent = message;
+}
+
+function drawPointsToPathD(pts) {
+  if (!pts || pts.length === 0) return '';
+  const p0 = pts[0];
+  if (pts.length === 1) {
+    return `M${p0.x.toFixed(1)},${p0.y.toFixed(1)}L${(p0.x + 0.5).toFixed(1)},${p0.y.toFixed(1)}`;
+  }
+  let d = `M${p0.x.toFixed(1)},${p0.y.toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    d += `L${pts[i].x.toFixed(1)},${pts[i].y.toFixed(1)}`;
+  }
+  return d;
+}
+
+function updateDrawToolbar() {
+  const count = state.drawStrokes.length;
+  if (els.drawStrokeCount) {
+    els.drawStrokeCount.textContent = count === 1 ? '1 stroke' : `${count} strokes`;
+  }
+  if (els.btnDrawUndo) {
+    els.btnDrawUndo.disabled = count === 0 || state.drawAiBusy;
+  }
+  if (els.btnDrawClear) {
+    els.btnDrawClear.disabled = count === 0 || state.drawAiBusy;
+  }
+  if (els.btnDrawAi) {
+    els.btnDrawAi.disabled = count === 0 || state.drawAiBusy;
+  }
+  if (els.btnDrawAiLabel) {
+    els.btnDrawAiLabel.textContent = state.drawAiBusy ? 'Thinking…' : 'Ask AI';
+  }
+}
+
+function renderDrawCandidates(chars, { source = 'offline' } = {}) {
+  state.drawLastCandidates = Array.isArray(chars) ? chars : [];
+  state.drawLastSource = source;
+
+  if (!els.drawCandidates) return;
+
+  if (state.drawStrokes.length === 0) {
+    if (els.drawResultsLabel) els.drawResultsLabel.textContent = 'Draw a kanji below';
+    if (els.drawResultsBadge) els.drawResultsBadge.hidden = true;
+    els.drawCandidates.innerHTML =
+      '<span class="draw-candidates-empty">Matches appear live as you draw each stroke.</span>';
+    return;
+  }
+
+  if (source === 'offline' && !recognizer.loaded) {
+    if (els.drawResultsLabel) els.drawResultsLabel.textContent = 'Loading recognizer…';
+    if (els.drawResultsBadge) els.drawResultsBadge.hidden = true;
+    els.drawCandidates.innerHTML =
+      '<span class="draw-candidates-empty">Loading offline KanjiVG stroke index…</span>';
+    return;
+  }
+
+  if (els.drawResultsLabel) {
+    els.drawResultsLabel.textContent = source === 'ai' ? 'AI Matches' : 'Top Matches';
+  }
+  if (els.drawResultsBadge) {
+    els.drawResultsBadge.hidden = false;
+    els.drawResultsBadge.textContent = source === 'ai' ? 'AI' : 'Offline';
+    els.drawResultsBadge.classList.toggle('is-ai', source === 'ai');
+  }
+
+  if (state.drawLastCandidates.length === 0) {
+    els.drawCandidates.innerHTML =
+      '<span class="draw-candidates-empty">No close Jōyō match yet — keep drawing or clear.</span>';
+    return;
+  }
+
+  els.drawCandidates.innerHTML = state.drawLastCandidates
+    .map((ch, idx) => {
+      const item = state.kanjiMap.get(ch);
+      const inJoyo = Boolean(item || state.allCharsSet.has(ch));
+      const safeCh = escapeHtml(ch);
+      if (inJoyo) {
+        const sub = item?.m?.[0] || (item ? `${item.s} str` : 'Inspect');
+        return `<button
+          type="button"
+          class="draw-cand-chip${idx === 0 ? ' is-top' : ''}"
+          role="listitem"
+          data-draw-pick="${safeCh}"
+          title="Open ${safeCh}"
+        >
+          <span class="draw-cand-glyph" lang="ja">${safeCh}</span>
+          <span class="draw-cand-sub">${escapeHtml(sub)}</span>
+        </button>`;
+      }
+      return `<div class="draw-cand-chip is-non-joyo" role="listitem" title="${safeCh} is outside the 2,136 Jōyō dataset">
+        <span class="draw-cand-glyph" lang="ja">${safeCh}</span>
+        <span class="draw-cand-sub">Non-Jōyō</span>
+      </div>`;
+    })
+    .join('');
+}
+
+async function ensureRecognizerLoaded() {
+  if (recognizer.loaded) return true;
+  if (state.recognizerPromise) return state.recognizerPromise;
+
+  state.recognizerPromise = cachedFetchJson('data/recognizer.json')
+    .then((payload) => {
+      recognizer.loadFromIndex(payload);
+      return true;
+    })
+    .catch((err) => {
+      state.recognizerPromise = null;
+      throw err;
+    });
+
+  return state.recognizerPromise;
+}
+
+function runOfflineDrawRecognition() {
+  if (state.drawStrokes.length === 0) {
+    renderDrawCandidates([], { source: 'offline' });
+    return;
+  }
+  if (!recognizer.loaded) {
+    renderDrawCandidates([], { source: 'offline' });
+    return;
+  }
+  const matches = recognizer.recognize(state.drawStrokes, {
+    canvasSize: DRAW_VIEWBOX_SIZE,
+    limit: 12,
+    tolerance: 1,
+  });
+  renderDrawCandidates(matches.map((m) => m.char), { source: 'offline' });
+}
+
+function abortDrawAiRequest() {
+  if (state.drawAiAbortController) {
+    state.drawAiAbortController.abort();
+    state.drawAiAbortController = null;
+  }
+  state.drawAiBusy = false;
+  updateDrawToolbar();
+}
+
+function clearDrawCanvas() {
+  abortDrawAiRequest();
+  showDrawError('');
+  state.drawStrokes = [];
+  state.drawActivePointerId = null;
+  state.drawActivePoints = [];
+  if (els.drawStrokesLayer) els.drawStrokesLayer.innerHTML = '';
+  if (els.drawActivePath) els.drawActivePath.setAttribute('d', '');
+  updateDrawToolbar();
+  renderDrawCandidates([], { source: 'offline' });
+}
+
+function undoDrawStroke() {
+  if (state.drawStrokes.length === 0) return;
+  abortDrawAiRequest();
+  showDrawError('');
+  state.drawStrokes.pop();
+  if (els.drawStrokesLayer?.lastElementChild) {
+    els.drawStrokesLayer.lastElementChild.remove();
+  }
+  updateDrawToolbar();
+  runOfflineDrawRecognition();
+}
+
+async function runDrawAiRecognition() {
+  if (state.drawStrokes.length === 0 || state.drawAiBusy) return;
+  if (!isAiConfigured(state.aiConfig)) {
+    openSettingsDialog();
+    return;
+  }
+
+  abortDrawAiRequest();
+  showDrawError('');
+  const controller = new AbortController();
+  state.drawAiAbortController = controller;
+  state.drawAiBusy = true;
+  updateDrawToolbar();
+
+  try {
+    const image = renderStrokesToJpeg(state.drawStrokes, {
+      canvasSize: DRAW_VIEWBOX_SIZE,
+      outSize: 384,
+    });
+    const [res] = await Promise.all([
+      recognizeHandwrittenKanji(state.aiConfig, image, { signal: controller.signal }),
+      ensureAllChunksLoaded().catch(() => {}),
+    ]);
+    if (controller.signal.aborted) return;
+    const aiKanji = (res?.kanji || []).slice(0, 12);
+    if (aiKanji.length === 0) {
+      showDrawError('AI could not recognize a kanji from that sketch. Try redrawing cleanly.');
+      return;
+    }
+    renderDrawCandidates(aiKanji, { source: 'ai' });
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
+    showDrawError(err?.message || 'Could not recognize drawing with AI.');
+  } finally {
+    if (state.drawAiAbortController === controller) {
+      state.drawAiAbortController = null;
+    }
+    state.drawAiBusy = false;
+    updateDrawToolbar();
+  }
+}
+
+function openDrawDialog() {
+  if (!els.drawDialog) return;
+  showDrawError('');
+  syncAiFeatureVisibility();
+  updateDrawToolbar();
+  if (state.drawStrokes.length === 0) {
+    renderDrawCandidates([], { source: 'offline' });
+  } else {
+    runOfflineDrawRecognition();
+  }
+
+  if (typeof els.drawDialog.showModal === 'function') {
+    els.drawDialog.showModal();
+  }
+
+  ensureRecognizerLoaded()
+    .then(() => {
+      if (els.drawDialog.open && state.drawStrokes.length > 0 && state.drawLastSource === 'offline') {
+        runOfflineDrawRecognition();
+      }
+    })
+    .catch(() => {
+      if (els.drawDialog.open) {
+        showDrawError('Could not load the offline handwriting index. Check your connection and retry.');
+      }
+    });
+
+  // Load remaining grade chunks in background so candidate meanings populate for Grades 2–Secondary
+  ensureAllChunksLoaded()
+    .then(() => {
+      if (els.drawDialog.open && state.drawLastCandidates.length > 0) {
+        renderDrawCandidates(state.drawLastCandidates, { source: state.drawLastSource });
+      }
+    })
+    .catch(() => {});
+}
+
+function closeDrawDialog() {
+  abortDrawAiRequest();
+  state.drawActivePointerId = null;
+  state.drawActivePoints = [];
+  if (els.drawActivePath) els.drawActivePath.setAttribute('d', '');
+  if (els.drawDialog?.open) {
+    els.drawDialog.close();
+  }
+}
+
+function getDrawSvgPoint(event) {
+  const rect = els.drawPad.getBoundingClientRect();
+  const x = Math.max(0, Math.min(DRAW_VIEWBOX_SIZE, ((event.clientX - rect.left) / (rect.width || 1)) * DRAW_VIEWBOX_SIZE));
+  const y = Math.max(0, Math.min(DRAW_VIEWBOX_SIZE, ((event.clientY - rect.top) / (rect.height || 1)) * DRAW_VIEWBOX_SIZE));
+  return { x, y };
+}
+
 function getNavigationCharSequence() {
   if (state.activeSection === 'lists') {
     const activeList = getActiveList();
@@ -3929,6 +4235,87 @@ function bindEvents() {
     });
   }
 
+  // Draw to Find Kanji dialog (Instant Offline KanjiVG + Optional Vision AI)
+  if (els.btnDrawSearch && els.drawDialog && els.drawPad) {
+    els.btnDrawSearch.addEventListener('click', openDrawDialog);
+    els.btnCloseDraw?.addEventListener('click', closeDrawDialog);
+    els.drawDialog.addEventListener('click', (e) => {
+      if (e.target === els.drawDialog) closeDrawDialog();
+    });
+    els.drawDialog.addEventListener('cancel', () => {
+      abortDrawAiRequest();
+    });
+
+    const finishDrawStroke = (e) => {
+      if (state.drawActivePointerId !== e.pointerId) return;
+      const pts = state.drawActivePoints;
+      state.drawActivePointerId = null;
+      state.drawActivePoints = [];
+      if (els.drawActivePath) els.drawActivePath.setAttribute('d', '');
+      try {
+        els.drawPad.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore if capture was already released
+      }
+
+      if (pts.length === 0) return;
+      abortDrawAiRequest();
+      showDrawError('');
+      state.drawStrokes.push(pts);
+      const pathEl = document.createElementNS(DRAW_SVG_NS, 'path');
+      pathEl.setAttribute('class', 'draw-stroke-path');
+      pathEl.setAttribute('d', drawPointsToPathD(pts));
+      els.drawStrokesLayer?.appendChild(pathEl);
+      updateDrawToolbar();
+      runOfflineDrawRecognition();
+    };
+
+    els.drawPad.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      e.preventDefault();
+      window.getSelection?.()?.removeAllRanges?.();
+      state.drawActivePointerId = e.pointerId;
+      const pt = getDrawSvgPoint(e);
+      state.drawActivePoints = [pt];
+      if (els.drawActivePath) {
+        els.drawActivePath.setAttribute('d', drawPointsToPathD(state.drawActivePoints));
+      }
+      try {
+        els.drawPad.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors on synthetic events
+      }
+    });
+
+    els.drawPad.addEventListener('pointermove', (e) => {
+      if (state.drawActivePointerId !== e.pointerId) return;
+      e.preventDefault();
+      const pt = getDrawSvgPoint(e);
+      const prev = state.drawActivePoints[state.drawActivePoints.length - 1];
+      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 2.2) {
+        state.drawActivePoints.push(pt);
+        if (els.drawActivePath) {
+          els.drawActivePath.setAttribute('d', drawPointsToPathD(state.drawActivePoints));
+        }
+      }
+    });
+
+    els.drawPad.addEventListener('pointerup', finishDrawStroke);
+    els.drawPad.addEventListener('pointercancel', finishDrawStroke);
+
+    els.btnDrawUndo?.addEventListener('click', undoDrawStroke);
+    els.btnDrawClear?.addEventListener('click', clearDrawCanvas);
+    els.btnDrawAi?.addEventListener('click', runDrawAiRecognition);
+
+    els.drawCandidates?.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-draw-pick]');
+      if (!chip) return;
+      const char = chip.dataset.drawPick;
+      closeDrawDialog();
+      selectKanji(char);
+    });
+  }
+
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
     const tag = document.activeElement?.tagName;
@@ -3936,6 +4323,7 @@ function bindEvents() {
     const modalOpen =
       els.aboutDialog.open ||
       Boolean(els.scanDialog?.open) ||
+      Boolean(els.drawDialog?.open) ||
       Boolean(els.settingsDialog?.open);
 
     if (e.key === '/' && !isTyping && !modalOpen && state.activeSection === 'browse') {
@@ -3948,6 +4336,8 @@ function bindEvents() {
     if (e.key === 'Escape') {
       if (els.settingsDialog?.open) {
         closeSettingsDialog();
+      } else if (els.drawDialog?.open) {
+        closeDrawDialog();
       } else if (els.scanDialog?.open) {
         closeScanDialog();
       } else if (els.aboutDialog.open) {

@@ -95,6 +95,15 @@ const EXTRACTION_USER_PROMPT =
   'Include only kanji characters in the "kanji" array (no kana, punctuation, or Latin letters), deduplicated in order of appearance. ' +
   'If no kanji are visible, return {"text":"","kanji":[]}.';
 
+const HANDWRITING_SYSTEM_PROMPT =
+  'You are a Japanese kanji handwriting recognition expert. Identify a single hand-drawn Japanese kanji from a sketch and return strict JSON with no markdown or extra commentary.';
+
+const HANDWRITING_USER_PROMPT =
+  'Identify the single hand-drawn Japanese kanji in this image. ' +
+  'Return ONLY a JSON object in this exact shape: {"kanji":["最","似","候","補"]} ' +
+  'listing up to 8 most likely Japanese kanji candidates ordered from most likely to least likely (include Jōyō kanji first when plausible). ' +
+  'Include only single kanji characters in the "kanji" array.';
+
 function createDefaultConfig() {
   return {
     provider: 'gemini',
@@ -346,7 +355,11 @@ export function parseKanjiResponse(rawText) {
 /**
  * Build provider-specific HTTP request URL, headers, and JSON body for vision extraction.
  */
-export function buildProviderRequest(config, image) {
+export function buildProviderRequest(
+  config,
+  image,
+  { systemPrompt = EXTRACTION_SYSTEM_PROMPT, userPrompt = EXTRACTION_USER_PROMPT } = {}
+) {
   const { providerId, spec, apiKey, model, baseUrl } = getActiveProviderState(config);
   if (!model) {
     throw new Error(`Enter a model name for ${spec.label}.`);
@@ -365,13 +378,13 @@ export function buildProviderRequest(config, image) {
       },
       body: {
         systemInstruction: {
-          parts: [{ text: EXTRACTION_SYSTEM_PROMPT }],
+          parts: [{ text: systemPrompt }],
         },
         contents: [
           {
             role: 'user',
             parts: [
-              { text: EXTRACTION_USER_PROMPT },
+              { text: userPrompt },
               {
                 inlineData: {
                   mimeType: image.mimeType,
@@ -402,7 +415,7 @@ export function buildProviderRequest(config, image) {
         model,
         max_tokens: 1024,
         temperature: 0,
-        system: EXTRACTION_SYSTEM_PROMPT,
+        system: systemPrompt,
         messages: [
           {
             role: 'user',
@@ -417,7 +430,7 @@ export function buildProviderRequest(config, image) {
               },
               {
                 type: 'text',
-                text: EXTRACTION_USER_PROMPT,
+                text: userPrompt,
               },
             ],
           },
@@ -446,11 +459,11 @@ export function buildProviderRequest(config, image) {
       temperature: 0,
       max_tokens: 1024,
       messages: [
-        { role: 'system', content: EXTRACTION_SYSTEM_PROMPT },
+        { role: 'system', content: systemPrompt },
         {
           role: 'user',
           content: [
-            { type: 'text', text: EXTRACTION_USER_PROMPT },
+            { type: 'text', text: userPrompt },
             {
               type: 'image_url',
               image_url: {
@@ -509,9 +522,9 @@ function formatApiError(status, payload, providerLabel) {
   return detail || `${providerLabel} request failed (HTTP ${status}).`;
 }
 
-export async function extractKanjiFromImage(config, image, { signal } = {}) {
+async function runVisionKanjiRequest(config, image, { signal, systemPrompt, userPrompt } = {}) {
   const { providerId, spec } = getActiveProviderState(config);
-  const req = buildProviderRequest(config, image);
+  const req = buildProviderRequest(config, image, { systemPrompt, userPrompt });
 
   let resp;
   try {
@@ -535,6 +548,22 @@ export async function extractKanjiFromImage(config, image, { signal } = {}) {
 
   const rawText = extractResponseText(providerId, payload);
   return parseKanjiResponse(rawText);
+}
+
+export async function extractKanjiFromImage(config, image, { signal } = {}) {
+  return runVisionKanjiRequest(config, image, {
+    signal,
+    systemPrompt: EXTRACTION_SYSTEM_PROMPT,
+    userPrompt: EXTRACTION_USER_PROMPT,
+  });
+}
+
+export async function recognizeHandwrittenKanji(config, image, { signal } = {}) {
+  return runVisionKanjiRequest(config, image, {
+    signal,
+    systemPrompt: HANDWRITING_SYSTEM_PROMPT,
+    userPrompt: HANDWRITING_USER_PROMPT,
+  });
 }
 
 /**

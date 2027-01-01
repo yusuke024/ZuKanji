@@ -79,6 +79,13 @@
           </svg>
         </button>
         <kbd class="search-kbd" aria-hidden="true">/</kbd>
+        <button type="button" id="btn-draw-search" class="search-draw-btn" title="Draw kanji to search" aria-label="Find kanji by drawing">
+          <svg viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <path d="M12.6 2.8l2.6 2.6-8.4 8.4-3.3.7.7-3.3 8.4-8.4Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M10.7 4.7l2.6 2.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+          <span>Draw</span>
+        </button>
       </div>
 
       <div class="header-actions">
@@ -1016,6 +1023,70 @@
         <div class="scan-detected-text" id="scan-detected-text-wrap" hidden>
           <span class="scan-detected-label">Detected text</span>
           <p class="scan-detected-copy" id="scan-detected-text" lang="ja"></p>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Draw to Find Kanji Modal (Instant Offline KanjiVG + Optional Vision AI) -->
+  <dialog id="draw-dialog" class="about-dialog draw-dialog" aria-labelledby="draw-title">
+    <div class="dialog-header">
+      <div class="dialog-brand">
+        <span class="brand-seal brand-seal-sm draw-seal" aria-hidden="true">描</span>
+        <h2 id="draw-title">Draw to Find Kanji</h2>
+      </div>
+      <button type="button" id="btn-close-draw" class="nav-btn" aria-label="Close draw search">&times;</button>
+    </div>
+
+    <div class="dialog-body draw-body">
+      <!-- Live Candidate Strip (positioned above pad so hand never covers results) -->
+      <div class="draw-candidates-wrap">
+        <div class="draw-candidates-head">
+          <span class="draw-results-label" id="draw-results-label">Draw a kanji below</span>
+          <span class="draw-results-badge" id="draw-results-badge" hidden>Offline</span>
+        </div>
+        <div class="draw-candidates" id="draw-candidates" role="list" aria-label="Matching kanji candidates">
+          <span class="draw-candidates-empty">Matches appear live as you draw each stroke.</span>
+        </div>
+      </div>
+
+      <!-- Error Banner (for optional AI errors or load failures) -->
+      <div class="scan-error" id="draw-error" role="alert" hidden></div>
+
+      <!-- Square Masume Drawing Canvas -->
+      <div class="draw-pad-shell">
+        <div class="draw-pad" id="draw-pad">
+          <svg
+            id="draw-svg"
+            class="draw-svg"
+            viewBox="0 0 256 256"
+            role="img"
+            aria-label="Kanji handwriting canvas"
+          >
+            <g class="masume-guides" aria-hidden="true">
+              <line x1="128" y1="8" x2="128" y2="248"/>
+              <line x1="8" y1="128" x2="248" y2="128"/>
+              <line x1="8" y1="8" x2="248" y2="248" class="masume-diag"/>
+              <line x1="248" y1="8" x2="8" y2="248" class="masume-diag"/>
+            </g>
+            <g id="draw-strokes-layer" class="draw-strokes-layer"></g>
+            <path id="draw-active-path" class="draw-stroke-path is-active-stroke" d=""></path>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Toolbar: Stroke count, Undo, Clear, and API-key-gated Ask AI -->
+      <div class="draw-toolbar">
+        <span class="draw-stroke-count" id="draw-stroke-count">0 strokes</span>
+        <div class="draw-toolbar-actions">
+          <button type="button" id="btn-draw-undo" class="ctrl-btn ctrl-standalone draw-ctrl-btn" disabled>Undo</button>
+          <button type="button" id="btn-draw-clear" class="ctrl-btn ctrl-standalone draw-ctrl-btn" disabled>Clear</button>
+          <button type="button" id="btn-draw-ai" class="ctrl-btn ai-feature-btn draw-ctrl-btn" data-ai-feature hidden disabled>
+            <svg viewBox="0 0 18 18" fill="none" aria-hidden="true">
+              <path d="M9 2.2l1.5 4.3 4.3 1.5-4.3 1.5L9 13.8l-1.5-4.3-4.3-1.5 4.3-1.5L9 2.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+            </svg>
+            <span id="btn-draw-ai-label">Ask AI</span>
+          </button>
         </div>
       </div>
     </div>
