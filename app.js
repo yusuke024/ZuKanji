@@ -85,7 +85,6 @@ const CUSTOM_MODEL_OPTION = '__custom__';
 const els = {
   header: document.getElementById('site-header'),
   brandReset: document.getElementById('brand-reset'),
-  datasetCount: document.getElementById('dataset-count'),
   sectionTabs: document.getElementById('section-tabs'),
   navListsCount: document.getElementById('nav-lists-count'),
   searchWrap: document.getElementById('search-wrap'),
@@ -4504,7 +4503,6 @@ async function initLoad() {
     const g1Meta = state.chunksManifest.find((c) => c.id === 'g1') || { id: 'g1', offset: 0 };
     registerChunkItems(g1Meta, g1Items);
 
-    els.datasetCount.textContent = `${state.meta.count.toLocaleString()} Jōyō Kanji`;
     const versionParts = [
       `KANJIDIC2 ${state.meta.kanjidic2Date || state.meta.kanjidic2Version}`,
       state.meta.kanjivgVersion,
