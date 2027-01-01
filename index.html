@@ -185,6 +185,21 @@
           <span id="filter-learned-badge" class="picker-count-badge" hidden>0</span>
         </button>
 
+        <button
+          type="button"
+          id="btn-batch-select"
+          class="filter-pill filter-pill-select"
+          aria-pressed="false"
+          title="Quick-Mark mode: batch mark kanji as learned, bookmarked, or add to a list"
+          aria-label="Quick-Mark batch select mode"
+        >
+          <svg class="pill-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="2" y="2.2" width="11.6" height="11.6" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M5 8.1l2.1 2.1L11.1 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span id="batch-select-btn-text">Select</span>
+        </button>
+
         <div id="active-component-chips" class="active-chips" hidden aria-label="Active component filters"></div>
 
         <label class="sort-wrap" for="sort-select">
@@ -377,6 +392,17 @@
                 <button type="submit" class="ctrl-btn ctrl-primary">Rename</button>
               </div>
             </form>
+
+            <div class="list-settings-learned" id="list-settings-learned" hidden>
+              <div class="list-settings-learned-info">
+                <span class="list-settings-learned-title">Learning progress</span>
+                <span class="list-settings-learned-meta" id="list-settings-learned-meta">0 of 0 kanji learned</span>
+              </div>
+              <div class="list-settings-learned-actions">
+                <button type="button" id="btn-list-mark-learned" class="ctrl-btn ctrl-matcha">Mark all learned</button>
+                <button type="button" id="btn-list-unmark-learned" class="ctrl-btn ctrl-standalone" hidden>Unmark all</button>
+              </div>
+            </div>
 
             <div class="list-settings-danger">
               <span class="list-settings-danger-text">Remove this list permanently</span>
@@ -924,6 +950,17 @@
           Extract from Image
         </button>
       </div>
+
+      <!-- Learning Progress: Quick access to Mark by Grade -->
+      <div class="settings-progress-card" id="settings-progress-card">
+        <div class="settings-progress-copy">
+          <strong>Learning Progress</strong>
+          <span id="settings-progress-summary">0 / 2,136 Jōyō kanji learned</span>
+        </div>
+        <button type="button" id="btn-settings-batch-grades" class="ctrl-btn ctrl-matcha">
+          Mark by Grade&hellip;
+        </button>
+      </div>
     </div>
   </dialog>
 
@@ -1091,6 +1128,117 @@
       </div>
     </div>
   </dialog>
+
+  <!-- Floating Quick-Mark Bottom Bar -->
+  <div class="batch-bar" id="batch-bar" hidden role="region" aria-label="Quick-Mark batch actions">
+    <!-- Add Selected Kanji to List Popover (anchored above batch bar) -->
+    <div class="batch-list-popover" id="batch-list-popover" hidden role="dialog" aria-label="Add selected kanji to a list">
+      <div class="inspector-lists-head">
+        <span class="inspector-lists-title">Add selected to list</span>
+        <button type="button" id="btn-close-batch-lists" class="nav-btn nav-btn-xs" aria-label="Close list picker">&times;</button>
+      </div>
+      <div class="inspector-lists-items" id="batch-lists-items"></div>
+      <form class="popover-new-list-form" id="batch-new-list-form">
+        <input
+          type="text"
+          id="batch-new-list-input"
+          class="popover-new-list-input"
+          maxlength="60"
+          placeholder="New list name…"
+          autocomplete="off"
+          aria-label="Create new list with selected kanji"
+        >
+        <button type="submit" class="popover-new-list-btn">Create</button>
+      </form>
+    </div>
+
+    <div class="batch-bar-inner">
+      <div class="batch-bar-top">
+        <span class="batch-count" id="batch-count" aria-live="polite">Tap kanji to select</span>
+        <div class="batch-bar-top-actions">
+          <button type="button" id="btn-batch-select-all" class="batch-link-btn">Select all</button>
+          <button type="button" id="btn-batch-grades" class="batch-link-btn batch-grades-btn">By Grade</button>
+          <button type="button" id="btn-batch-done" class="batch-done-btn">Done</button>
+        </div>
+      </div>
+
+      <div class="batch-bar-actions">
+        <button type="button" id="btn-batch-mark-learned" class="batch-action-btn batch-action-learned" disabled>
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M3 8.4L6.4 11.8L13 4.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Learned</span>
+        </button>
+
+        <button type="button" id="btn-batch-unmark-learned" class="batch-action-btn" disabled>
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+          <span>Unlearn</span>
+        </button>
+
+        <button type="button" id="btn-batch-bookmark" class="batch-action-btn batch-action-bookmark" disabled>
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 2.5h8a1 1 0 0 1 1 1v10.2l-5-2.9-5 2.9V3.5a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>
+          <span id="batch-bookmark-label">Save</span>
+        </button>
+
+        <button type="button" id="btn-batch-add-list" class="batch-action-btn" aria-expanded="false" aria-controls="batch-list-popover" disabled>
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 3.2v9.6M3.2 8h9.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+          <span>List</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Batch Mark by Grade Modal -->
+  <dialog class="about-dialog grade-batch-dialog" id="grade-batch-dialog" aria-labelledby="grade-batch-title">
+    <div class="dialog-header">
+      <div class="dialog-brand">
+        <span class="brand-seal brand-seal-sm grade-batch-seal" aria-hidden="true">済</span>
+        <h2 id="grade-batch-title">Mark by Grade</h2>
+      </div>
+      <button type="button" id="btn-close-grade-batch" class="nav-btn" aria-label="Close mark by grade">&times;</button>
+    </div>
+
+    <div class="dialog-body grade-batch-body">
+      <div class="grade-batch-summary">
+        <div class="grade-batch-summary-top">
+          <div class="grade-batch-summary-counts">
+            <strong id="grade-batch-total-label">0 / 2,136 learned</strong>
+            <span id="grade-batch-pct-label">0%</span>
+          </div>
+          <button type="button" id="btn-grade-batch-kyoiku" class="ctrl-btn ctrl-matcha grade-batch-kyoiku-btn">
+            Mark Grades 1–6
+          </button>
+        </div>
+        <div class="grade-progress-track grade-progress-track-lg" aria-hidden="true">
+          <div class="grade-progress-fill" id="grade-batch-total-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <p class="grade-batch-hint">
+        Tap a grade to mark all its kanji as learned at once, or tap a completed grade to unmark it. You can fine-tune individual kanji on the grid anytime.
+      </p>
+
+      <div class="grade-batch-feedback" id="grade-batch-feedback" hidden role="status" aria-live="polite">
+        <span id="grade-batch-feedback-text"></span>
+        <button type="button" id="btn-grade-batch-undo" class="action-toast-undo" hidden>Undo</button>
+      </div>
+
+      <div class="grade-batch-list" id="grade-batch-list" role="list" aria-label="School grade learning progress"></div>
+    </div>
+  </dialog>
+
+  <!-- Undo Action Toast -->
+  <div class="action-toast" id="action-toast" hidden role="status" aria-live="polite">
+    <span class="action-toast-text" id="action-toast-text"></span>
+    <button type="button" id="btn-action-toast-undo" class="action-toast-undo" hidden>Undo</button>
+    <button type="button" id="btn-action-toast-close" class="action-toast-close" aria-label="Dismiss notification">&times;</button>
+  </div>
 
   <script type="module" src="app.js"></script>
 </body>

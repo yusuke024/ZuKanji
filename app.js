@@ -33,6 +33,19 @@ import {
 const TILE_BOOKMARK_ICON_HTML =
   '<span class="tile-bookmark-icon" aria-hidden="true"><svg viewBox="0 0 12 15" fill="none"><path d="M1 0.5h10v13.2L6 10.4 1 13.7V0.5Z" fill="currentColor" stroke="var(--ink-border)" stroke-width="1"/></svg></span>';
 
+const TILE_BATCH_CHECK_HTML =
+  '<span class="tile-batch-check" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none"><path d="M2.2 6.3L4.9 9L9.8 3.3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
+
+const GRADE_BATCH_DEFINITIONS = [
+  { grade: '1', label: 'Grade 1', subtitle: 'Elementary 1' },
+  { grade: '2', label: 'Grade 2', subtitle: 'Elementary 2' },
+  { grade: '3', label: 'Grade 3', subtitle: 'Elementary 3' },
+  { grade: '4', label: 'Grade 4', subtitle: 'Elementary 4' },
+  { grade: '5', label: 'Grade 5', subtitle: 'Elementary 5' },
+  { grade: '6', label: 'Grade 6', subtitle: 'Elementary 6' },
+  { grade: '8', label: 'Secondary', subtitle: 'Junior High' },
+];
+
 /**
  * Standard KRADFILE EUC-JP stand-in glyphs mapped to recognizable radical glyphs
  * for cleaner display while preserving exact underlying filtering.
@@ -101,6 +114,8 @@ const els = {
   iconLearnedUnlearned: document.getElementById('icon-learned-unlearned'),
   filterLearnedText: document.getElementById('filter-learned-text'),
   filterLearnedBadge: document.getElementById('filter-learned-badge'),
+  btnBatchSelect: document.getElementById('btn-batch-select'),
+  batchSelectBtnText: document.getElementById('batch-select-btn-text'),
   activeComponentChips: document.getElementById('active-component-chips'),
   componentPicker: document.getElementById('component-picker'),
   pickerStrokeTabs: document.getElementById('picker-stroke-tabs'),
@@ -140,6 +155,10 @@ const els = {
   btnListSettings: document.getElementById('btn-list-settings'),
   listSettingsPanel: document.getElementById('list-settings-panel'),
   btnCloseListSettings: document.getElementById('btn-close-list-settings'),
+  listSettingsLearned: document.getElementById('list-settings-learned'),
+  listSettingsLearnedMeta: document.getElementById('list-settings-learned-meta'),
+  btnListMarkLearned: document.getElementById('btn-list-mark-learned'),
+  btnListUnmarkLearned: document.getElementById('btn-list-unmark-learned'),
   btnListDelete: document.getElementById('btn-list-delete'),
   listDetailTitle: document.getElementById('list-detail-title'),
   listDetailCount: document.getElementById('list-detail-count'),
@@ -319,6 +338,45 @@ const els = {
   btnDrawClear: document.getElementById('btn-draw-clear'),
   btnDrawAi: document.getElementById('btn-draw-ai'),
   btnDrawAiLabel: document.getElementById('btn-draw-ai-label'),
+
+  // Settings progress card
+  settingsProgressSummary: document.getElementById('settings-progress-summary'),
+  btnSettingsBatchGrades: document.getElementById('btn-settings-batch-grades'),
+
+  // Quick-Mark bottom bar & list popover
+  batchBar: document.getElementById('batch-bar'),
+  batchCount: document.getElementById('batch-count'),
+  btnBatchSelectAll: document.getElementById('btn-batch-select-all'),
+  btnBatchGrades: document.getElementById('btn-batch-grades'),
+  btnBatchDone: document.getElementById('btn-batch-done'),
+  btnBatchMarkLearned: document.getElementById('btn-batch-mark-learned'),
+  btnBatchUnmarkLearned: document.getElementById('btn-batch-unmark-learned'),
+  btnBatchBookmark: document.getElementById('btn-batch-bookmark'),
+  batchBookmarkLabel: document.getElementById('batch-bookmark-label'),
+  btnBatchAddList: document.getElementById('btn-batch-add-list'),
+  batchListPopover: document.getElementById('batch-list-popover'),
+  btnCloseBatchLists: document.getElementById('btn-close-batch-lists'),
+  batchListsItems: document.getElementById('batch-lists-items'),
+  batchNewListForm: document.getElementById('batch-new-list-form'),
+  batchNewListInput: document.getElementById('batch-new-list-input'),
+
+  // Mark by Grade dialog
+  gradeBatchDialog: document.getElementById('grade-batch-dialog'),
+  btnCloseGradeBatch: document.getElementById('btn-close-grade-batch'),
+  gradeBatchTotalLabel: document.getElementById('grade-batch-total-label'),
+  gradeBatchPctLabel: document.getElementById('grade-batch-pct-label'),
+  gradeBatchTotalFill: document.getElementById('grade-batch-total-fill'),
+  btnGradeBatchKyoiku: document.getElementById('btn-grade-batch-kyoiku'),
+  gradeBatchFeedback: document.getElementById('grade-batch-feedback'),
+  gradeBatchFeedbackText: document.getElementById('grade-batch-feedback-text'),
+  btnGradeBatchUndo: document.getElementById('btn-grade-batch-undo'),
+  gradeBatchList: document.getElementById('grade-batch-list'),
+
+  // Undo action toast
+  actionToast: document.getElementById('action-toast'),
+  actionToastText: document.getElementById('action-toast-text'),
+  btnActionToastUndo: document.getElementById('btn-action-toast-undo'),
+  btnActionToastClose: document.getElementById('btn-action-toast-close'),
 };
 
 // Application state
@@ -331,7 +389,9 @@ const state = {
   chunkPromises: new Map(),
   allKanji: [],
   kanjiMap: new Map(),
+  allCharsList: [],
   allCharsSet: new Set(),
+  gradeCharsMap: new Map(),
   strokeShardCache: new Map(),
   strokeShardCount: 64,
   jsonCache: new Map(),
@@ -344,6 +404,14 @@ const state = {
   activeListId: null,
   listEditMode: false,
   inspectorListsOpen: false,
+
+  batchMode: false,
+  batchSelected: new Set(),
+  batchLastPickedChar: null,
+  batchListPopoverOpen: false,
+  batchSelectingAll: false,
+  toastTimer: null,
+  toastUndoFn: null,
 
   gradeFilter: 'all',
   filterBookmarked: false,
@@ -933,6 +1001,9 @@ function applyFiltersAndSort({ preserveScroll = false } = {}) {
   if (state.pickerOpen) {
     updateComponentPickerStates();
   }
+  if (state.batchMode) {
+    syncBatchBar();
+  }
 }
 
 function createTileElement(item) {
@@ -944,8 +1015,15 @@ function createTileElement(item) {
 
   const isLearned = state.learnedKanji.has(item.k);
   const isBookmarked = state.bookmarkedKanji.has(item.k);
+  const isBatchPicked = state.batchMode && state.batchSelected.has(item.k);
   if (isLearned) btn.classList.add('is-learned');
   if (isBookmarked) btn.classList.add('is-bookmarked');
+  if (isBatchPicked) {
+    btn.classList.add('is-batch-picked');
+    btn.setAttribute('aria-pressed', 'true');
+  } else if (state.batchMode) {
+    btn.setAttribute('aria-pressed', 'false');
+  }
   if (item.k === state.selectedChar) {
     btn.classList.add('is-selected');
     btn.setAttribute('aria-current', 'true');
@@ -957,6 +1035,7 @@ function createTileElement(item) {
 
   btn.innerHTML = `
     ${isBookmarked ? TILE_BOOKMARK_ICON_HTML : ''}
+    ${TILE_BATCH_CHECK_HTML}
     <span class="tile-meta">
       <span class="tile-grade">${formatGradeShort(item.g)}</span>
       <span class="tile-strokes">${item.s}</span>
@@ -1718,6 +1797,7 @@ function setListSettingsOpen(open) {
     if (list && els.listRenameInput) {
       els.listRenameInput.value = list.name;
     }
+    syncListSettingsLearnedRow(list);
   }
 }
 
@@ -1746,6 +1826,9 @@ function persistLists() {
   syncInspectorListsButton();
   if (state.inspectorListsOpen) {
     renderInspectorListsPopover();
+  }
+  if (state.batchListPopoverOpen) {
+    renderBatchListsPopover();
   }
   if (els.scanDialog?.open && state.scanResult) {
     renderScanResults(state.scanResult);
@@ -1780,6 +1863,7 @@ function setActiveSection(section) {
 
   if (isLists) {
     closeComponentPicker();
+    if (state.batchMode) setBatchMode(false);
     renderListsSection();
   } else {
     clearPendingDelete();
@@ -1990,6 +2074,8 @@ function renderListDetail(list) {
   if (els.listAddInput && els.listAddInput.value.trim()) {
     renderListAddResults(els.listAddInput.value);
   }
+
+  syncListSettingsLearnedRow(list);
 }
 
 function renderListAddResults(rawQuery) {
@@ -2199,6 +2285,10 @@ function toggleKanjiLearned(char) {
   syncInspectorStatusButtons();
   syncStatusFilterPills();
   syncTilesForChar(char);
+  syncSettingsProgressSummary();
+  syncListSettingsLearnedRow(getActiveList());
+  if (state.batchMode) syncBatchBar();
+  if (els.gradeBatchDialog?.open) renderGradeBatchDialog();
   if (state.filterLearned !== 'all') {
     applyFiltersAndSort({ preserveScroll: true });
   }
@@ -2215,9 +2305,615 @@ function toggleKanjiBookmarked(char) {
   syncInspectorStatusButtons();
   syncStatusFilterPills();
   syncTilesForChar(char);
+  if (state.batchMode) syncBatchBar();
   if (state.filterBookmarked) {
     applyFiltersAndSort({ preserveScroll: true });
   }
+}
+
+/* ==========================================================================
+   Quick-Mark Batch Mode, Mark by Grade, List Batch-Learned & Undo Toast
+   ========================================================================== */
+
+function buildGradeCharsMap() {
+  const map = new Map();
+  for (const def of GRADE_BATCH_DEFINITIONS) {
+    map.set(def.grade, []);
+  }
+  if (!state.allCharsList.length || !state.chunksManifest.length) {
+    state.gradeCharsMap = map;
+    return;
+  }
+  for (const chunk of state.chunksManifest) {
+    const key = String(chunk.grade);
+    if (!map.has(key)) map.set(key, []);
+    const slice = state.allCharsList.slice(chunk.offset, chunk.offset + chunk.count);
+    map.get(key).push(...slice);
+  }
+  state.gradeCharsMap = map;
+}
+
+function getKyoikuChars() {
+  const out = [];
+  for (const g of ['1', '2', '3', '4', '5', '6']) {
+    const list = state.gradeCharsMap.get(g);
+    if (list) out.push(...list);
+  }
+  return out;
+}
+
+function hideActionToast() {
+  if (state.toastTimer) {
+    clearTimeout(state.toastTimer);
+    state.toastTimer = null;
+  }
+  state.toastUndoFn = null;
+  if (els.actionToast) {
+    els.actionToast.hidden = true;
+  }
+  if (els.gradeBatchFeedback) {
+    els.gradeBatchFeedback.hidden = true;
+  }
+}
+
+function showActionToast(message, undoFn = null) {
+  if (!els.actionToast || !els.actionToastText) return;
+  if (state.toastTimer) {
+    clearTimeout(state.toastTimer);
+    state.toastTimer = null;
+  }
+  state.toastUndoFn = typeof undoFn === 'function' ? undoFn : null;
+  els.actionToastText.textContent = message;
+  if (els.btnActionToastUndo) {
+    els.btnActionToastUndo.hidden = !state.toastUndoFn;
+  }
+  if (els.gradeBatchDialog?.open && els.gradeBatchFeedback && els.gradeBatchFeedbackText) {
+    els.gradeBatchFeedbackText.textContent = message;
+    if (els.btnGradeBatchUndo) {
+      els.btnGradeBatchUndo.hidden = !state.toastUndoFn;
+    }
+    els.gradeBatchFeedback.hidden = false;
+    els.actionToast.hidden = true;
+  } else {
+    if (els.gradeBatchFeedback) els.gradeBatchFeedback.hidden = true;
+    els.actionToast.hidden = false;
+  }
+  state.toastTimer = setTimeout(() => {
+    hideActionToast();
+  }, 6000);
+}
+
+function syncSettingsProgressSummary() {
+  if (!els.settingsProgressSummary) return;
+  const total = state.meta?.count || state.allCharsList.length || 2136;
+  const learned = state.learnedKanji.size;
+  els.settingsProgressSummary.textContent = `${learned.toLocaleString()} / ${total.toLocaleString()} Jōyō kanji learned`;
+}
+
+function syncListSettingsLearnedRow(list) {
+  if (!els.listSettingsLearned) return;
+  if (!list || !list.chars.length) {
+    els.listSettingsLearned.hidden = true;
+    return;
+  }
+  els.listSettingsLearned.hidden = false;
+  const total = list.chars.length;
+  let learnedInList = 0;
+  for (const ch of list.chars) {
+    if (state.learnedKanji.has(ch)) learnedInList++;
+  }
+  if (els.listSettingsLearnedMeta) {
+    els.listSettingsLearnedMeta.textContent =
+      learnedInList === total
+        ? `All ${total} kanji learned`
+        : `${learnedInList} of ${total} kanji learned`;
+  }
+  if (els.btnListMarkLearned) {
+    els.btnListMarkLearned.hidden = learnedInList === total;
+  }
+  if (els.btnListUnmarkLearned) {
+    els.btnListUnmarkLearned.hidden = learnedInList === 0;
+  }
+}
+
+function syncAllVisibleTilesStatus() {
+  document.querySelectorAll('.kanji-tile[data-kanji]').forEach((tile) => {
+    const char = tile.dataset.kanji;
+    if (!char) return;
+    const isLearned = state.learnedKanji.has(char);
+    const isBookmarked = state.bookmarkedKanji.has(char);
+    tile.classList.toggle('is-learned', isLearned);
+    tile.classList.toggle('is-bookmarked', isBookmarked);
+    const existingIcon = tile.querySelector('.tile-bookmark-icon');
+    if (isBookmarked && !existingIcon) {
+      tile.insertAdjacentHTML('afterbegin', TILE_BOOKMARK_ICON_HTML);
+    } else if (!isBookmarked && existingIcon) {
+      existingIcon.remove();
+    }
+    const item = state.kanjiMap.get(char);
+    if (item) {
+      const primaryMeaning = item.m?.[0] || '';
+      const statusSuffix = `${isLearned ? ', learned' : ''}${isBookmarked ? ', bookmarked' : ''}`;
+      tile.setAttribute('aria-label', `${char}, ${primaryMeaning}, ${item.s} strokes${statusSuffix}`);
+    }
+  });
+
+  syncInspectorStatusButtons();
+  syncStatusFilterPills();
+  syncSettingsProgressSummary();
+  syncListSettingsLearnedRow(getActiveList());
+  if (state.batchMode) syncBatchBar();
+  if (els.gradeBatchDialog?.open) renderGradeBatchDialog();
+}
+
+function batchSetLearned(chars, markAsLearned, { toastLabel = '' } = {}) {
+  const uniqueChars = Array.from(new Set(chars)).filter(Boolean);
+  if (!uniqueChars.length) return 0;
+
+  const prevSnapshot = new Set(state.learnedKanji);
+  let changed = 0;
+  for (const ch of uniqueChars) {
+    if (markAsLearned) {
+      if (!state.learnedKanji.has(ch)) {
+        state.learnedKanji.add(ch);
+        changed++;
+      }
+    } else if (state.learnedKanji.has(ch)) {
+      state.learnedKanji.delete(ch);
+      changed++;
+    }
+  }
+
+  if (changed === 0) return 0;
+
+  saveLearnedKanji(state.learnedKanji);
+  syncAllVisibleTilesStatus();
+  if (state.filterLearned !== 'all') {
+    applyFiltersAndSort({ preserveScroll: true });
+  }
+
+  const label =
+    toastLabel ||
+    (markAsLearned
+      ? `Marked ${changed.toLocaleString()} kanji as learned`
+      : `Unmarked ${changed.toLocaleString()} kanji`);
+
+  showActionToast(label, () => {
+    state.learnedKanji = new Set(prevSnapshot);
+    saveLearnedKanji(state.learnedKanji);
+    syncAllVisibleTilesStatus();
+    if (state.filterLearned !== 'all') {
+      applyFiltersAndSort({ preserveScroll: true });
+    }
+    showActionToast('Undid last action');
+  });
+
+  return changed;
+}
+
+function batchSetBookmarked(chars, markAsBookmarked, { toastLabel = '' } = {}) {
+  const uniqueChars = Array.from(new Set(chars)).filter(Boolean);
+  if (!uniqueChars.length) return 0;
+
+  const prevSnapshot = new Set(state.bookmarkedKanji);
+  let changed = 0;
+  for (const ch of uniqueChars) {
+    if (markAsBookmarked) {
+      if (!state.bookmarkedKanji.has(ch)) {
+        state.bookmarkedKanji.add(ch);
+        changed++;
+      }
+    } else if (state.bookmarkedKanji.has(ch)) {
+      state.bookmarkedKanji.delete(ch);
+      changed++;
+    }
+  }
+
+  if (changed === 0) return 0;
+
+  saveBookmarkedKanji(state.bookmarkedKanji);
+  syncAllVisibleTilesStatus();
+  if (state.filterBookmarked) {
+    applyFiltersAndSort({ preserveScroll: true });
+  }
+
+  const label =
+    toastLabel ||
+    (markAsBookmarked
+      ? `Saved ${changed.toLocaleString()} kanji`
+      : `Removed ${changed.toLocaleString()} from saved`);
+
+  showActionToast(label, () => {
+    state.bookmarkedKanji = new Set(prevSnapshot);
+    saveBookmarkedKanji(state.bookmarkedKanji);
+    syncAllVisibleTilesStatus();
+    if (state.filterBookmarked) {
+      applyFiltersAndSort({ preserveScroll: true });
+    }
+    showActionToast('Undid last action');
+  });
+
+  return changed;
+}
+
+function syncBatchTileStates() {
+  if (!els.grid) return;
+  els.grid.querySelectorAll('.kanji-tile').forEach((tile) => {
+    const picked = state.batchMode && state.batchSelected.has(tile.dataset.kanji);
+    tile.classList.toggle('is-batch-picked', picked);
+    if (state.batchMode) {
+      tile.setAttribute('aria-pressed', String(picked));
+    } else {
+      tile.removeAttribute('aria-pressed');
+    }
+  });
+}
+
+function setBatchListPopoverOpen(open) {
+  const show = Boolean(open) && state.batchMode && state.batchSelected.size > 0;
+  state.batchListPopoverOpen = show;
+  if (els.batchListPopover) {
+    els.batchListPopover.hidden = !show;
+  }
+  if (els.btnBatchAddList) {
+    els.btnBatchAddList.classList.toggle('is-active', show);
+    els.btnBatchAddList.setAttribute('aria-expanded', String(show));
+  }
+  if (show) {
+    hideActionToast();
+    renderBatchListsPopover();
+  }
+}
+
+function renderBatchListsPopover() {
+  if (!els.batchListsItems) return;
+  if (!state.kanjiLists.length) {
+    els.batchListsItems.innerHTML =
+      '<div class="popover-empty-hint">No lists yet. Create one below to save these kanji.</div>';
+    return;
+  }
+  const picked = Array.from(state.batchSelected);
+  els.batchListsItems.innerHTML = state.kanjiLists
+    .map((list) => {
+      const existingSet = new Set(list.chars);
+      const alreadyCount = picked.reduce((acc, ch) => acc + (existingSet.has(ch) ? 1 : 0), 0);
+      const allIn = picked.length > 0 && alreadyCount === picked.length;
+      return `<button type="button" class="popover-list-item${allIn ? ' is-member' : ''}" data-batch-add-to-list="${escapeHtml(list.id)}">
+        <span class="popover-list-check" aria-hidden="true">${allIn ? '✓' : '+'}</span>
+        <span class="popover-list-name">${escapeHtml(list.name)}</span>
+        <span class="popover-list-count">${list.chars.length}</span>
+      </button>`;
+    })
+    .join('');
+}
+
+function addBatchSelectionToList(listId) {
+  const chars = Array.from(state.batchSelected);
+  if (!chars.length) return;
+  const target = state.kanjiLists.find((l) => l.id === listId);
+  if (!target) return;
+
+  const prevListsSnapshot = state.kanjiLists.map((l) => ({ ...l, chars: [...l.chars] }));
+  const { lists, addedCount } = addKanjiToList(state.kanjiLists, listId, chars);
+  if (addedCount === 0) {
+    setBatchListPopoverOpen(false);
+    showActionToast(`All selected kanji are already in "${target.name}"`);
+    return;
+  }
+
+  state.kanjiLists = lists;
+  persistLists();
+  setBatchListPopoverOpen(false);
+  state.batchSelected.clear();
+  state.batchLastPickedChar = null;
+  syncBatchTileStates();
+  syncBatchBar();
+
+  showActionToast(`Added ${addedCount.toLocaleString()} kanji to "${target.name}"`, () => {
+    state.kanjiLists = prevListsSnapshot;
+    persistLists();
+    if (state.activeSection === 'lists') renderListsSection();
+    showActionToast('Undid last action');
+  });
+}
+
+function hasOnlyGradeFilter() {
+  return (
+    !state.searchQuery.trim() &&
+    state.selectedComponents.length === 0 &&
+    state.scannedKanji.length === 0 &&
+    !state.filterBookmarked &&
+    state.filterLearned === 'all'
+  );
+}
+
+function getCurrentScopeTotalCount() {
+  if (hasOnlyGradeFilter()) {
+    if (state.gradeFilter === 'all') {
+      return state.allCharsList.length || state.filtered.length;
+    }
+    return state.gradeCharsMap.get(state.gradeFilter)?.length || state.filtered.length;
+  }
+  return state.filtered.length;
+}
+
+function isAllCurrentScopeSelected() {
+  if (state.batchSelected.size === 0) return false;
+  if (hasOnlyGradeFilter()) {
+    const scopeChars =
+      state.gradeFilter === 'all'
+        ? state.allCharsList
+        : state.gradeCharsMap.get(state.gradeFilter) || [];
+    return scopeChars.length > 0 && scopeChars.every((ch) => state.batchSelected.has(ch));
+  }
+  return state.filtered.length > 0 && state.filtered.every((item) => state.batchSelected.has(item.k));
+}
+
+function syncBatchBar() {
+  if (!els.batchBar) return;
+  const count = state.batchSelected.size;
+  if (els.batchCount) {
+    els.batchCount.textContent = count === 0 ? 'Tap kanji to select' : `${count.toLocaleString()} selected`;
+  }
+
+  let learnedSelected = 0;
+  let unlearnedSelected = 0;
+  let bookmarkedSelected = 0;
+  for (const ch of state.batchSelected) {
+    if (state.learnedKanji.has(ch)) learnedSelected++;
+    else unlearnedSelected++;
+    if (state.bookmarkedKanji.has(ch)) bookmarkedSelected++;
+  }
+
+  if (els.btnBatchMarkLearned) {
+    els.btnBatchMarkLearned.disabled = count === 0 || unlearnedSelected === 0;
+  }
+  if (els.btnBatchUnmarkLearned) {
+    els.btnBatchUnmarkLearned.disabled = count === 0 || learnedSelected === 0;
+  }
+  const allBookmarked = count > 0 && bookmarkedSelected === count;
+  if (els.btnBatchBookmark) {
+    els.btnBatchBookmark.disabled = count === 0;
+    els.btnBatchBookmark.classList.toggle('is-active', allBookmarked);
+  }
+  if (els.batchBookmarkLabel) {
+    els.batchBookmarkLabel.textContent = allBookmarked ? 'Unsave' : 'Save';
+  }
+  if (els.btnBatchAddList) {
+    els.btnBatchAddList.disabled = count === 0;
+  }
+  if (count === 0 && state.batchListPopoverOpen) {
+    setBatchListPopoverOpen(false);
+  }
+
+  if (els.btnBatchSelectAll) {
+    if (state.batchSelectingAll) {
+      els.btnBatchSelectAll.textContent = 'Loading…';
+      els.btnBatchSelectAll.disabled = true;
+    } else {
+      const scopeCount = getCurrentScopeTotalCount();
+      els.btnBatchSelectAll.disabled = scopeCount === 0;
+      els.btnBatchSelectAll.textContent = isAllCurrentScopeSelected() ? 'Clear' : 'Select all';
+    }
+  }
+}
+
+function setBatchMode(enabled) {
+  const active = Boolean(enabled);
+  state.batchMode = active;
+  if (!active) {
+    setBatchListPopoverOpen(false);
+    state.batchSelected.clear();
+    state.batchLastPickedChar = null;
+  } else {
+    closeComponentPicker();
+    if (state.selectedChar) {
+      closeInspector();
+    }
+  }
+
+  document.body.classList.toggle('is-batch-mode', active);
+  els.grid?.classList.toggle('is-batch-mode', active);
+  if (els.batchBar) {
+    els.batchBar.hidden = !active;
+  }
+  if (els.btnBatchSelect) {
+    els.btnBatchSelect.classList.toggle('is-active', active);
+    els.btnBatchSelect.setAttribute('aria-pressed', String(active));
+  }
+  if (els.batchSelectBtnText) {
+    els.batchSelectBtnText.textContent = active ? 'Done' : 'Select';
+  }
+
+  syncBatchTileStates();
+  syncBatchBar();
+}
+
+function toggleBatchPick(char, { shiftKey = false } = {}) {
+  if (!char || !state.batchMode) return;
+  const shouldPick = !state.batchSelected.has(char);
+
+  if (shiftKey && state.batchLastPickedChar && state.batchLastPickedChar !== char) {
+    const startIdx = state.filtered.findIndex((item) => item.k === state.batchLastPickedChar);
+    const endIdx = state.filtered.findIndex((item) => item.k === char);
+    if (startIdx !== -1 && endIdx !== -1) {
+      const lo = Math.min(startIdx, endIdx);
+      const hi = Math.max(startIdx, endIdx);
+      for (let i = lo; i <= hi; i++) {
+        const k = state.filtered[i].k;
+        if (shouldPick) state.batchSelected.add(k);
+        else state.batchSelected.delete(k);
+      }
+      state.batchLastPickedChar = char;
+      syncBatchTileStates();
+      syncBatchBar();
+      return;
+    }
+  }
+
+  if (shouldPick) {
+    state.batchSelected.add(char);
+  } else {
+    state.batchSelected.delete(char);
+  }
+  state.batchLastPickedChar = char;
+
+  const tile = els.grid?.querySelector(`.kanji-tile[data-kanji="${CSS.escape(char)}"]`);
+  if (tile) {
+    tile.classList.toggle('is-batch-picked', shouldPick);
+    tile.setAttribute('aria-pressed', String(shouldPick));
+  }
+  syncBatchBar();
+}
+
+async function selectAllVisibleBatch() {
+  if (!state.batchMode || state.batchSelectingAll) return;
+
+  if (isAllCurrentScopeSelected()) {
+    state.batchSelected.clear();
+    state.batchLastPickedChar = null;
+    syncBatchTileStates();
+    syncBatchBar();
+    return;
+  }
+
+  if (hasOnlyGradeFilter()) {
+    const scopeChars =
+      state.gradeFilter === 'all'
+        ? state.allCharsList
+        : state.gradeCharsMap.get(state.gradeFilter) || [];
+    for (const ch of scopeChars) {
+      state.batchSelected.add(ch);
+    }
+    syncBatchTileStates();
+    syncBatchBar();
+    return;
+  }
+
+  // Ensure all chunks for the active view are loaded before selecting all matches
+  const unloaded = getUnloadedChunksForCurrentView();
+  if (unloaded.length > 0) {
+    state.batchSelectingAll = true;
+    syncBatchBar();
+    try {
+      if (state.gradeFilter === 'all') {
+        await ensureAllChunksLoaded();
+      } else {
+        await ensureGradeLoaded(state.gradeFilter);
+      }
+      applyFiltersAndSort({ preserveScroll: true });
+    } finally {
+      state.batchSelectingAll = false;
+    }
+  }
+
+  for (const item of state.filtered) {
+    state.batchSelected.add(item.k);
+  }
+  syncBatchTileStates();
+  syncBatchBar();
+}
+
+function renderGradeBatchDialog() {
+  if (!els.gradeBatchList) return;
+  const totalJoyo = state.meta?.count || state.allCharsList.length || 2136;
+  const learnedTotal = state.learnedKanji.size;
+  const pct = totalJoyo > 0 ? Math.round((learnedTotal / totalJoyo) * 100) : 0;
+
+  if (els.gradeBatchTotalLabel) {
+    els.gradeBatchTotalLabel.textContent = `${learnedTotal.toLocaleString()} / ${totalJoyo.toLocaleString()} learned`;
+  }
+  if (els.gradeBatchPctLabel) {
+    els.gradeBatchPctLabel.textContent = `${pct}%`;
+  }
+  if (els.gradeBatchTotalFill) {
+    els.gradeBatchTotalFill.style.width = `${pct}%`;
+  }
+
+  const kyoikuChars = getKyoikuChars();
+  const kyoikuLearned = kyoikuChars.reduce((acc, ch) => acc + (state.learnedKanji.has(ch) ? 1 : 0), 0);
+  const kyoikuComplete = kyoikuChars.length > 0 && kyoikuLearned === kyoikuChars.length;
+  if (els.btnGradeBatchKyoiku) {
+    els.btnGradeBatchKyoiku.textContent = kyoikuComplete
+      ? 'Grades 1–6 ✓'
+      : `Mark Grades 1–6 (${(kyoikuChars.length - kyoikuLearned).toLocaleString()})`;
+    els.btnGradeBatchKyoiku.classList.toggle('ctrl-matcha', !kyoikuComplete);
+    els.btnGradeBatchKyoiku.classList.toggle('ctrl-standalone', kyoikuComplete);
+  }
+
+  els.gradeBatchList.innerHTML = GRADE_BATCH_DEFINITIONS.map((def) => {
+    const chars = state.gradeCharsMap.get(def.grade) || [];
+    const total = chars.length;
+    let learned = 0;
+    for (const ch of chars) {
+      if (state.learnedKanji.has(ch)) learned++;
+    }
+    const complete = total > 0 && learned === total;
+    const rowPct = total > 0 ? Math.round((learned / total) * 100) : 0;
+    const btnText = complete
+      ? 'Learned ✓'
+      : learned > 0
+        ? `Mark +${(total - learned).toLocaleString()}`
+        : 'Mark all';
+
+    return `<div class="grade-batch-row${complete ? ' is-complete' : ''}" role="listitem">
+      <div class="grade-batch-row-info">
+        <div class="grade-batch-row-head">
+          <span class="grade-batch-row-name">${escapeHtml(def.label)}</span>
+          <span class="grade-batch-row-count">${learned.toLocaleString()} / ${total.toLocaleString()}</span>
+        </div>
+        <div class="grade-progress-track" aria-hidden="true">
+          <div class="grade-progress-fill" style="width: ${rowPct}%"></div>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="grade-batch-toggle-btn${complete ? ' is-complete' : ''}"
+        data-grade-batch-toggle="${escapeHtml(def.grade)}"
+        aria-pressed="${complete ? 'true' : 'false'}"
+        title="${complete ? `Unmark all ${def.label} kanji` : `Mark all ${def.label} kanji as learned`}"
+      >${escapeHtml(btnText)}</button>
+    </div>`;
+  }).join('');
+}
+
+function openGradeBatchDialog() {
+  if (!els.gradeBatchDialog) return;
+  renderGradeBatchDialog();
+  if (typeof els.gradeBatchDialog.showModal === 'function' && !els.gradeBatchDialog.open) {
+    els.gradeBatchDialog.showModal();
+  }
+}
+
+function closeGradeBatchDialog() {
+  if (els.gradeBatchDialog?.open) {
+    els.gradeBatchDialog.close();
+  }
+}
+
+function toggleGradeBatchLearned(gradeStr) {
+  const def = GRADE_BATCH_DEFINITIONS.find((d) => d.grade === String(gradeStr));
+  const chars = state.gradeCharsMap.get(String(gradeStr)) || [];
+  if (!def || !chars.length) return;
+  const allLearned = chars.every((ch) => state.learnedKanji.has(ch));
+  const nextLearned = !allLearned;
+  batchSetLearned(chars, nextLearned, {
+    toastLabel: nextLearned
+      ? `Marked ${def.label} (${chars.length.toLocaleString()} kanji) as learned`
+      : `Unmarked ${def.label} (${chars.length.toLocaleString()} kanji)`,
+  });
+}
+
+function toggleKyoikuBatchLearned() {
+  const chars = getKyoikuChars();
+  if (!chars.length) return;
+  const allLearned = chars.every((ch) => state.learnedKanji.has(ch));
+  const nextLearned = !allLearned;
+  batchSetLearned(chars, nextLearned, {
+    toastLabel: nextLearned
+      ? `Marked Grades 1–6 (${chars.length.toLocaleString()} kanji) as learned`
+      : `Unmarked Grades 1–6 (${chars.length.toLocaleString()} kanji)`,
+  });
 }
 
 function syncInspectorListsButton() {
@@ -2547,6 +3243,7 @@ function syncAiSettingsUI() {
 function openSettingsDialog() {
   state.aiCustomModelMode = false;
   syncAiSettingsUI();
+  syncSettingsProgressSummary();
   setAiSettingsStatus('');
   if (typeof els.settingsDialog?.showModal === 'function') {
     els.settingsDialog.showModal();
@@ -3610,6 +4307,22 @@ function bindEvents() {
       renderListDetail(getActiveList());
     });
 
+    els.btnListMarkLearned?.addEventListener('click', () => {
+      const list = getActiveList();
+      if (!list || !list.chars.length) return;
+      batchSetLearned(list.chars, true, {
+        toastLabel: `Marked all ${list.chars.length} kanji in "${list.name}" as learned`,
+      });
+    });
+
+    els.btnListUnmarkLearned?.addEventListener('click', () => {
+      const list = getActiveList();
+      if (!list || !list.chars.length) return;
+      batchSetLearned(list.chars, false, {
+        toastLabel: `Unmarked all kanji in "${list.name}"`,
+      });
+    });
+
     els.btnListDelete?.addEventListener('click', () => {
       const list = getActiveList();
       if (!list) return;
@@ -3833,12 +4546,178 @@ function bindEvents() {
     }
   });
 
-  // Grid tile click
-  els.grid.addEventListener('click', (e) => {
+  // Quick-Mark batch select button
+  els.btnBatchSelect?.addEventListener('click', () => {
+    setBatchMode(!state.batchMode);
+  });
+
+  // Grid tile click (normal inspector open OR Quick-Mark batch toggle) + long-press to enter Quick-Mark
+  let longPressTimer = null;
+  let longPressStart = null;
+  let suppressNextGridClick = false;
+
+  const cancelGridLongPress = () => {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+    longPressStart = null;
+  };
+
+  els.grid.addEventListener('pointerdown', (e) => {
+    if (state.batchMode || e.button > 0) return;
     const tile = e.target.closest('.kanji-tile');
     if (!tile) return;
+    const char = tile.dataset.kanji;
+    if (!char) return;
+    longPressStart = { x: e.clientX, y: e.clientY };
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      longPressStart = null;
+      suppressNextGridClick = true;
+      setBatchMode(true);
+      toggleBatchPick(char);
+      setTimeout(() => {
+        suppressNextGridClick = false;
+      }, 400);
+    }, 450);
+  });
+
+  els.grid.addEventListener('pointermove', (e) => {
+    if (!longPressTimer || !longPressStart) return;
+    if (Math.hypot(e.clientX - longPressStart.x, e.clientY - longPressStart.y) > 10) {
+      cancelGridLongPress();
+    }
+  });
+  els.grid.addEventListener('pointerup', cancelGridLongPress);
+  els.grid.addEventListener('pointercancel', cancelGridLongPress);
+  els.grid.addEventListener('contextmenu', (e) => {
+    if (state.batchMode && e.target.closest('.kanji-tile')) {
+      e.preventDefault();
+    }
+  });
+
+  els.grid.addEventListener('click', (e) => {
+    if (suppressNextGridClick) {
+      suppressNextGridClick = false;
+      return;
+    }
+    const tile = e.target.closest('.kanji-tile');
+    if (!tile) return;
+    if (state.batchMode) {
+      toggleBatchPick(tile.dataset.kanji, { shiftKey: e.shiftKey });
+      return;
+    }
     selectKanji(tile.dataset.kanji);
   });
+
+  // Floating Quick-Mark Bottom Bar actions
+  els.btnBatchSelectAll?.addEventListener('click', selectAllVisibleBatch);
+  els.btnBatchGrades?.addEventListener('click', openGradeBatchDialog);
+  els.btnBatchDone?.addEventListener('click', () => setBatchMode(false));
+
+  els.btnBatchMarkLearned?.addEventListener('click', () => {
+    const chars = Array.from(state.batchSelected);
+    if (!chars.length) return;
+    const changed = batchSetLearned(chars, true);
+    if (changed > 0) {
+      state.batchSelected.clear();
+      state.batchLastPickedChar = null;
+      syncBatchTileStates();
+      syncBatchBar();
+    }
+  });
+
+  els.btnBatchUnmarkLearned?.addEventListener('click', () => {
+    const chars = Array.from(state.batchSelected);
+    if (!chars.length) return;
+    const changed = batchSetLearned(chars, false);
+    if (changed > 0) {
+      state.batchSelected.clear();
+      state.batchLastPickedChar = null;
+      syncBatchTileStates();
+      syncBatchBar();
+    }
+  });
+
+  els.btnBatchBookmark?.addEventListener('click', () => {
+    const chars = Array.from(state.batchSelected);
+    if (!chars.length) return;
+    const allBookmarked = chars.every((ch) => state.bookmarkedKanji.has(ch));
+    const changed = batchSetBookmarked(chars, !allBookmarked);
+    if (changed > 0) {
+      state.batchSelected.clear();
+      state.batchLastPickedChar = null;
+      syncBatchTileStates();
+      syncBatchBar();
+    }
+  });
+
+  els.btnBatchAddList?.addEventListener('click', () => {
+    setBatchListPopoverOpen(!state.batchListPopoverOpen);
+  });
+
+  els.btnCloseBatchLists?.addEventListener('click', () => {
+    setBatchListPopoverOpen(false);
+  });
+
+  els.batchListsItems?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-batch-add-to-list]');
+    if (!btn) return;
+    addBatchSelectionToList(btn.dataset.batchAddToList);
+  });
+
+  els.batchNewListForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = els.batchNewListInput?.value.trim();
+    const chars = Array.from(state.batchSelected);
+    if (!name || !chars.length) return;
+    const prevListsSnapshot = state.kanjiLists.map((l) => ({ ...l, chars: [...l.chars] }));
+    const { list, lists } = createKanjiList(state.kanjiLists, name, chars);
+    state.kanjiLists = lists;
+    if (els.batchNewListInput) els.batchNewListInput.value = '';
+    persistLists();
+    setBatchListPopoverOpen(false);
+    state.batchSelected.clear();
+    state.batchLastPickedChar = null;
+    syncBatchTileStates();
+    syncBatchBar();
+    showActionToast(`Created "${list.name}" with ${list.chars.length.toLocaleString()} kanji`, () => {
+      state.kanjiLists = prevListsSnapshot;
+      persistLists();
+      if (state.activeSection === 'lists') renderListsSection();
+      showActionToast('Undid last action');
+    });
+  });
+
+  // Mark by Grade modal + Settings shortcut
+  els.btnSettingsBatchGrades?.addEventListener('click', () => {
+    closeSettingsDialog();
+    openGradeBatchDialog();
+  });
+
+  els.btnCloseGradeBatch?.addEventListener('click', closeGradeBatchDialog);
+  els.gradeBatchDialog?.addEventListener('click', (e) => {
+    if (e.target === els.gradeBatchDialog) closeGradeBatchDialog();
+  });
+
+  els.gradeBatchList?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-grade-batch-toggle]');
+    if (!btn) return;
+    toggleGradeBatchLearned(btn.dataset.gradeBatchToggle);
+  });
+
+  els.btnGradeBatchKyoiku?.addEventListener('click', toggleKyoikuBatchLearned);
+
+  // Undo action toast + modal inline undo button
+  const triggerToastUndo = () => {
+    const fn = state.toastUndoFn;
+    hideActionToast();
+    if (typeof fn === 'function') fn();
+  };
+  els.btnActionToastUndo?.addEventListener('click', triggerToastUndo);
+  els.btnGradeBatchUndo?.addEventListener('click', triggerToastUndo);
+  els.btnActionToastClose?.addEventListener('click', hideActionToast);
 
   // Inspector controls
   els.btnCloseInspector.addEventListener('click', closeInspector);
@@ -4323,6 +5202,7 @@ function bindEvents() {
       els.aboutDialog.open ||
       Boolean(els.scanDialog?.open) ||
       Boolean(els.drawDialog?.open) ||
+      Boolean(els.gradeBatchDialog?.open) ||
       Boolean(els.settingsDialog?.open);
 
     if (e.key === '/' && !isTyping && !modalOpen && state.activeSection === 'browse') {
@@ -4333,7 +5213,9 @@ function bindEvents() {
     }
 
     if (e.key === 'Escape') {
-      if (els.settingsDialog?.open) {
+      if (els.gradeBatchDialog?.open) {
+        closeGradeBatchDialog();
+      } else if (els.settingsDialog?.open) {
         closeSettingsDialog();
       } else if (els.drawDialog?.open) {
         closeDrawDialog();
@@ -4343,6 +5225,10 @@ function bindEvents() {
         els.aboutDialog.close();
       } else if (state.stageFullscreen) {
         setStageFullscreen(false);
+      } else if (state.batchListPopoverOpen) {
+        setBatchListPopoverOpen(false);
+      } else if (state.batchMode) {
+        setBatchMode(false);
       } else if (state.inspectorListsOpen) {
         setInspectorListsOpen(false);
       } else if (state.selectedChar) {
@@ -4496,9 +5382,12 @@ async function initLoad() {
       strokes,
       label,
     }));
-    state.allCharsSet = new Set(Array.from(metaPayload.chars || ''));
+    state.allCharsList = Array.from(metaPayload.chars || '');
+    state.allCharsSet = new Set(state.allCharsList);
     state.chunksManifest = metaPayload.meta.chunks || [];
     state.strokeShardCount = metaPayload.meta.strokeShards || 64;
+    buildGradeCharsMap();
+    syncSettingsProgressSummary();
 
     const g1Meta = state.chunksManifest.find((c) => c.id === 'g1') || { id: 'g1', offset: 0 };
     registerChunkItems(g1Meta, g1Items);
