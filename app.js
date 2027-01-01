@@ -804,8 +804,13 @@ function itemMatchesComponent(item, comp) {
 }
 
 function applyFiltersAndSort({ preserveScroll = false } = {}) {
-  const q = state.searchQuery.trim().toLowerCase();
+  const qRaw = state.searchQuery.trim();
+  const q = qRaw.toLowerCase();
   const qHira = katakanaToHiragana(q);
+  const queryHanChars = qRaw ? Array.from(new Set(qRaw.match(/\p{Script=Han}/gu) || [])) : [];
+  const queryHanIndex = queryHanChars.length > 0
+    ? new Map(queryHanChars.map((ch, i) => [ch, i]))
+    : null;
   const grade = state.gradeFilter;
   const comps = state.selectedComponents;
   const scanned = state.scannedKanji;
@@ -836,7 +841,11 @@ function applyFiltersAndSort({ preserveScroll = false } = {}) {
       return false;
     }
 
-    if (q) {
+    if (queryHanIndex) {
+      if (!queryHanIndex.has(item.k)) {
+        return false;
+      }
+    } else if (q) {
       if (item.k === q) return true;
       const haystack = getSearchText(item);
       if (!haystack.includes(q) && !haystack.includes(qHira)) {
@@ -851,13 +860,15 @@ function applyFiltersAndSort({ preserveScroll = false } = {}) {
     matched.sort((a, b) => a.s - b.s || (a.g || 99) - (b.g || 99) || (a.f || 99999) - (b.f || 99999));
   } else if (state.sortBy === 'freq') {
     matched.sort((a, b) => (a.f || 99999) - (b.f || 99999) || (a.g || 99) - (b.g || 99));
+  } else if (queryHanIndex) {
+    matched.sort((a, b) => queryHanIndex.get(a.k) - queryHanIndex.get(b.k));
   } else if (scannedIndex) {
     matched.sort((a, b) => scannedIndex.get(a.k) - scannedIndex.get(b.k));
   } else {
     matched.sort((a, b) => a._order - b._order);
   }
 
-  if (q.length === 1) {
+  if (!queryHanIndex && q.length === 1) {
     const exactIdx = matched.findIndex((item) => item.k === q);
     if (exactIdx > 0) {
       const [exact] = matched.splice(exactIdx, 1);
