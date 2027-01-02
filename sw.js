@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'zukanji-shell-v30';
+const SHELL_CACHE = 'zukanji-shell-v31';
 const DATA_CACHE = 'zukanji-data-v6';
 
 // Precache only the tiny core shell + Grade 1 (~20 KB compressed total).
@@ -17,6 +17,7 @@ const APP_SHELL = [
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',
+  './icons/apple-touch-icon.png',
   './data/meta.json',
   './data/chunks/g1.json',
 ];

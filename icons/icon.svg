@@ -1,108 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ZuKanji Manga Panel and Brush Icon">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ZuKanji Ceramic Grid Icon">
   <defs>
-    <clipPath id="panel-clip">
-      <rect x="52" y="52" width="408" height="408" />
-    </clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FAF9F5"/>
+      <stop offset="100%" stop-color="#EEECE6"/>
+    </linearGradient>
+    <linearGradient id="blk" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0%" stop-color="#2D2D2B"/>
+      <stop offset="100%" stop-color="#141413"/>
+    </linearGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F03D2B"/>
+      <stop offset="55%" stop-color="#DC2919"/>
+      <stop offset="100%" stop-color="#B91D10"/>
+    </linearGradient>
+    <filter id="sh" x="-15%" y="-15%" width="140%" height="140%">
+      <feDropShadow dx="4" dy="8" stdDeviation="7" flood-color="#141414" flood-opacity="0.22"/>
+    </filter>
   </defs>
 
-  <!-- Warm Newsprint Background -->
-  <rect width="512" height="512" fill="#FAF6EE" />
+  <rect width="512" height="512" fill="url(#bg)"/>
 
-  <!-- Top-Left Halftone Dot Shading -->
-  <g clip-path="url(#panel-clip)" fill="#181615">
-    <!-- Row 1 -->
-    <circle cx="64" cy="64" r="4.5" />
-    <circle cx="80" cy="64" r="4.2" />
-    <circle cx="96" cy="64" r="3.9" />
-    <circle cx="112" cy="64" r="3.6" />
-    <circle cx="128" cy="64" r="3.3" />
-    <circle cx="144" cy="64" r="2.9" />
-    <circle cx="160" cy="64" r="2.5" />
-    <circle cx="176" cy="64" r="2.1" />
-    <circle cx="192" cy="64" r="1.7" />
-    <circle cx="208" cy="64" r="1.3" />
-    <circle cx="224" cy="64" r="0.9" />
-    <!-- Row 2 -->
-    <circle cx="72" cy="76" r="4.2" />
-    <circle cx="88" cy="76" r="3.9" />
-    <circle cx="104" cy="76" r="3.5" />
-    <circle cx="120" cy="76" r="3.1" />
-    <circle cx="136" cy="76" r="2.7" />
-    <circle cx="152" cy="76" r="2.3" />
-    <circle cx="168" cy="76" r="1.9" />
-    <circle cx="184" cy="76" r="1.5" />
-    <circle cx="200" cy="76" r="1.1" />
-    <!-- Row 3 -->
-    <circle cx="64" cy="88" r="4.0" />
-    <circle cx="80" cy="88" r="3.6" />
-    <circle cx="96" cy="88" r="3.2" />
-    <circle cx="112" cy="88" r="2.8" />
-    <circle cx="128" cy="88" r="2.4" />
-    <circle cx="144" cy="88" r="2.0" />
-    <circle cx="160" cy="88" r="1.6" />
-    <circle cx="176" cy="88" r="1.2" />
-    <!-- Row 4 -->
-    <circle cx="72" cy="100" r="3.7" />
-    <circle cx="88" cy="100" r="3.3" />
-    <circle cx="104" cy="100" r="2.8" />
-    <circle cx="120" cy="100" r="2.4" />
-    <circle cx="136" cy="100" r="1.9" />
-    <circle cx="152" cy="100" r="1.5" />
-    <circle cx="168" cy="100" r="1.0" />
-    <!-- Row 5 -->
-    <circle cx="64" cy="112" r="3.5" />
-    <circle cx="80" cy="112" r="3.0" />
-    <circle cx="96" cy="112" r="2.5" />
-    <circle cx="112" cy="112" r="2.0" />
-    <circle cx="128" cy="112" r="1.5" />
-    <circle cx="144" cy="112" r="1.0" />
-    <!-- Row 6 -->
-    <circle cx="72" cy="124" r="3.1" />
-    <circle cx="88" cy="124" r="2.6" />
-    <circle cx="104" cy="124" r="2.1" />
-    <circle cx="120" cy="124" r="1.6" />
-    <circle cx="136" cy="124" r="1.1" />
-    <!-- Row 7 -->
-    <circle cx="64" cy="136" r="2.8" />
-    <circle cx="80" cy="136" r="2.3" />
-    <circle cx="96" cy="136" r="1.8" />
-    <circle cx="112" cy="136" r="1.2" />
-    <!-- Row 8 -->
-    <circle cx="72" cy="148" r="2.4" />
-    <circle cx="88" cy="148" r="1.8" />
-    <circle cx="104" cy="148" r="1.2" />
-    <!-- Row 9 -->
-    <circle cx="64" cy="160" r="2.0" />
-    <circle cx="80" cy="160" r="1.4" />
-    <!-- Row 10 -->
-    <circle cx="72" cy="172" r="1.5" />
-    <circle cx="64" cy="184" r="1.1" />
+  <g filter="url(#sh)">
+    <!-- Open-corner architectural frame bars -->
+    <rect x="86" y="86" width="38" height="340" rx="6" fill="url(#blk)"/>
+    <rect x="148" y="86" width="278" height="38" rx="6" fill="url(#blk)"/>
+    <path d="M394 148 H420 A6 6 0 0 1 426 154 V420 A6 6 0 0 1 420 426 H154 A6 6 0 0 1 148 420 V394 A6 6 0 0 1 154 388 H388 V154 A6 6 0 0 1 394 148 Z" fill="url(#blk)"/>
+
+    <!-- Twin angled geometric blocks -->
+    <rect x="168" y="164" width="36" height="62" rx="6" transform="rotate(-28 186 195)" fill="url(#blk)"/>
+    <rect x="234" y="148" width="36" height="62" rx="6" transform="rotate(-28 252 179)" fill="url(#blk)"/>
+
+    <!-- Matte black counter-bar -->
+    <line x1="168" y1="248" x2="342" y2="346" stroke="url(#blk)" stroke-width="34" stroke-linecap="round"/>
+
+    <!-- Glossy vermilion curved stroke on top -->
+    <path d="M348 164 Q282 290 162 356" fill="none" stroke="url(#red)" stroke-width="38" stroke-linecap="round"/>
   </g>
-
-  <!-- Bold Calligraphic Kanji: 図 (Vector Paths) -->
-  <g fill="#181615">
-    <!-- Left Vertical Frame Stroke -->
-    <path d="M158 148 C166 150 179 156 184 162 L184 358 C184 366 177 371 166 371 C160 371 158 368 158 361 Z" />
-    <!-- Top Horizontal + Right Vertical Frame Stroke -->
-    <path d="M174 156 L326 156 L342 140 L368 164 L354 176 L354 356 C354 365 346 370 334 370 C328 370 326 367 326 359 L326 172 L174 172 Z" />
-    <!-- Bottom Closing Stroke -->
-    <path d="M178 334 L334 334 L334 350 L178 350 Z" />
-    <!-- Inner Left Brush Dot -->
-    <path d="M206 196 C218 202 227 216 227 228 C227 234 222 238 216 238 C209 238 205 224 202 204 Z" />
-    <!-- Inner Center Brush Dot -->
-    <path d="M242 188 C254 194 263 208 263 220 C263 226 258 230 252 230 C245 230 241 216 238 196 Z" />
-    <!-- Inner Right-to-Left Sweeping Stroke -->
-    <path d="M294 186 L316 202 C292 248 252 292 198 318 L192 310 C240 278 274 234 294 186 Z" />
-    <!-- Inner Left-to-Right Crossing Stroke -->
-    <path d="M210 238 C246 252 282 276 308 302 C313 308 312 318 304 322 C296 325 288 318 278 306 C258 282 232 262 204 246 Z" />
-  </g>
-
-  <!-- Vermilion Hanko Seal (Bottom-Right) -->
-  <g transform="translate(388, 384)">
-    <rect x="0" y="0" width="48" height="48" rx="4" fill="#FAF6EE" stroke="#C93218" stroke-width="3.5" />
-    <path d="M12 13 H22 M17 13 V25 M12 20 H21 M27 12 V24 M27 18 H36 M12 30 H36 M16 30 V38 M28 30 V38" stroke="#C93218" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none" />
-  </g>
-
-  <!-- Outer Manga Panel Border -->
-  <rect x="46" y="46" width="420" height="420" fill="none" stroke="#181615" stroke-width="12" stroke-linejoin="miter" />
 </svg>
