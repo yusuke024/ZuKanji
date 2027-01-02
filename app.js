@@ -519,6 +519,7 @@ function setStageFullscreen(enabled) {
   document.body.classList.toggle('is-stage-fullscreen', next);
 
   if (next) {
+    setInspectorListsOpen(false);
     resetInspectorDragStyles();
     els.inspectorBody.scrollTop = 0;
   }
@@ -847,6 +848,8 @@ function updateGridFooter() {
   if (
     unloaded.length &&
     !state.searchQuery.trim() &&
+    !state.filterBookmarked &&
+    state.filterLearned === 'all' &&
     state.selectedComponents.length === 0 &&
     state.scannedKanji.length === 0 &&
     state.sortBy === 'grade'
@@ -1010,7 +1013,6 @@ function createTileElement(item) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'kanji-tile';
-  btn.setAttribute('role', 'listitem');
   btn.dataset.kanji = item.k;
 
   const isLearned = state.learnedKanji.has(item.k);
@@ -1074,6 +1076,23 @@ function formatKunReading(reading) {
   return `${stem}<span class="okurigana">${okuri}</span>`;
 }
 
+function safeDecodeHash() {
+  const raw = location.hash ? location.hash.slice(1) : '';
+  if (!raw) return '';
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return '';
+  }
+}
+
+let lastFocusedBeforeInspector = null;
+
+function syncMobileInspectorScrollLock() {
+  const lock = Boolean(state.selectedChar) && window.innerWidth < 960;
+  document.body.classList.toggle('has-mobile-inspector', lock);
+}
+
 async function selectKanji(char, { updateHash = true } = {}) {
   let item = state.kanjiMap.get(char);
   if (!item) {
@@ -1087,6 +1106,18 @@ async function selectKanji(char, { updateHash = true } = {}) {
     }
   }
   if (!item) return;
+
+  if (state.pickerOpen) {
+    closeComponentPicker();
+  }
+  if (state.batchMode) {
+    setBatchMode(false);
+  }
+
+  const wasOpen = Boolean(state.selectedChar);
+  if (!wasOpen && document.activeElement instanceof HTMLElement && !els.inspector.contains(document.activeElement)) {
+    lastFocusedBeforeInspector = document.activeElement;
+  }
 
   state.selectedChar = char;
   state.lockedComponentKey = null;
@@ -1102,11 +1133,17 @@ async function selectKanji(char, { updateHash = true } = {}) {
 
   resetInspectorDragStyles();
   els.workspace.classList.add('has-inspector');
+  els.inspector.inert = false;
   els.inspector.setAttribute('aria-hidden', 'false');
   els.inspectorBackdrop.hidden = false;
   els.inspectorBody.scrollTop = 0;
+  syncMobileInspectorScrollLock();
 
-  if (updateHash && decodeURIComponent(location.hash.slice(1)) !== char) {
+  if (!wasOpen && window.innerWidth < 960) {
+    els.btnCloseInspector?.focus({ preventScroll: true });
+  }
+
+  if (updateHash && safeDecodeHash() !== char) {
     history.replaceState(null, '', `#${encodeURIComponent(char)}`);
   }
 
@@ -1237,6 +1274,9 @@ function resetInspectorDragStyles() {
 }
 
 function closeInspector() {
+  const hadFocusInside = Boolean(
+    document.activeElement && els.inspector.contains(document.activeElement)
+  );
   animator.stop();
   practice.setEnabled(false);
   setStageFullscreen(false);
@@ -1249,7 +1289,9 @@ function closeInspector() {
   renderExamples([], [], '');
   els.workspace.classList.remove('has-inspector');
   els.inspector.setAttribute('aria-hidden', 'true');
+  els.inspector.inert = true;
   els.inspectorBackdrop.hidden = true;
+  syncMobileInspectorScrollLock();
 
   document.querySelectorAll('.kanji-tile.is-selected').forEach((tile) => {
     tile.classList.remove('is-selected');
@@ -1258,6 +1300,12 @@ function closeInspector() {
 
   if (location.hash) {
     history.replaceState(null, '', location.pathname + location.search);
+  }
+
+  const returnTarget = lastFocusedBeforeInspector;
+  lastFocusedBeforeInspector = null;
+  if (returnTarget && returnTarget.isConnected && hadFocusInside) {
+    returnTarget.focus({ preventScroll: true });
   }
 }
 
@@ -1448,6 +1496,7 @@ function renderVgComponents(components, item) {
     const captionLabel = `${comp.el}${comp.orig ? ` (${comp.orig})` : ''}${meaningText ? ` · ${meaningText}` : ''}`;
 
     const applyHighlight = () => {
+      if (state.stageMode === 'practice') return;
       animator.highlightStrokes(comp.s, captionLabel);
       syncAnimatorControls({
         isPlaying: animator.isPlaying,
@@ -1461,7 +1510,7 @@ function renderVgComponents(components, item) {
     };
 
     const clearHighlightIfUnlocked = () => {
-      if (state.lockedComponentKey) return;
+      if (state.stageMode === 'practice' || state.lockedComponentKey) return;
       animator.highlightStrokes([], '');
       syncAnimatorControls({
         isPlaying: animator.isPlaying,
@@ -1475,12 +1524,15 @@ function renderVgComponents(components, item) {
     };
 
     row.addEventListener('mouseenter', () => {
-      if (!state.lockedComponentKey) applyHighlight();
+      if (state.stageMode !== 'practice' && !state.lockedComponentKey) applyHighlight();
     });
     row.addEventListener('mouseleave', clearHighlightIfUnlocked);
 
     const mainBtn = row.querySelector('.comp-main');
     mainBtn.addEventListener('click', () => {
+      if (state.stageMode === 'practice') {
+        setStageMode('animate');
+      }
       const wasLocked = state.lockedComponentKey === key;
       els.detailVgComponents.querySelectorAll('.comp-item.is-locked')
         .forEach((el) => el.classList.remove('is-locked'));
@@ -1755,7 +1807,7 @@ function resetAllFilters() {
   els.gradeFilters.querySelectorAll('.filter-pill').forEach((pill) => {
     const active = pill.dataset.grade === 'all';
     pill.classList.toggle('is-active', active);
-    pill.setAttribute('aria-selected', String(active));
+    pill.setAttribute('aria-pressed', String(active));
   });
 
   syncStatusFilterPills();
@@ -1867,6 +1919,8 @@ function setActiveSection(section) {
     renderListsSection();
   } else {
     clearPendingDelete();
+    setListSettingsOpen(false);
+    showCreateListForm(false);
     setListEditMode(false);
   }
 
@@ -1901,7 +1955,7 @@ function renderListsOverview() {
 
   els.listsGrid.innerHTML = lists
     .map((list) => {
-      const countLabel = `${list.chars.length} ${list.chars.length === 1 ? 'kanji' : 'kanji'}`;
+      const countLabel = `${list.chars.length} kanji`;
       const previewChars = list.chars.slice(0, 7);
       const overflow = list.chars.length - previewChars.length;
       const previewHtml = previewChars.length
@@ -2153,13 +2207,27 @@ function renderListAddResults(rawQuery) {
 function handleDeleteListClick(listId, triggerBtn) {
   if (pendingDeleteListId === listId) {
     clearPendingDelete();
+    const target = state.kanjiLists.find((l) => l.id === listId);
+    const prevListsSnapshot = state.kanjiLists.map((l) => ({ ...l, chars: [...l.chars] }));
+    const wasActive = state.activeListId === listId;
     state.kanjiLists = deleteKanjiList(state.kanjiLists, listId);
-    if (state.activeListId === listId) {
+    if (wasActive) {
       state.activeListId = null;
+      setListSettingsOpen(false);
     }
     persistLists();
     renderListsSection();
     updateNavButtons();
+    if (target) {
+      showActionToast(`Deleted list "${target.name}"`, () => {
+        state.kanjiLists = prevListsSnapshot;
+        if (wasActive) state.activeListId = listId;
+        persistLists();
+        renderListsSection();
+        updateNavButtons();
+        showActionToast('Restored deleted list');
+      });
+    }
     return;
   }
 
@@ -2569,7 +2637,7 @@ function renderBatchListsPopover() {
   if (!els.batchListsItems) return;
   if (!state.kanjiLists.length) {
     els.batchListsItems.innerHTML =
-      '<div class="popover-empty-hint">No lists yet. Create one below to save these kanji.</div>';
+      '<p class="popover-empty">No lists yet. Create one below to save these kanji.</p>';
     return;
   }
   const picked = Array.from(state.batchSelected);
@@ -2578,13 +2646,25 @@ function renderBatchListsPopover() {
       const existingSet = new Set(list.chars);
       const alreadyCount = picked.reduce((acc, ch) => acc + (existingSet.has(ch) ? 1 : 0), 0);
       const allIn = picked.length > 0 && alreadyCount === picked.length;
-      return `<button type="button" class="popover-list-item${allIn ? ' is-member' : ''}" data-batch-add-to-list="${escapeHtml(list.id)}">
-        <span class="popover-list-check" aria-hidden="true">${allIn ? '✓' : '+'}</span>
-        <span class="popover-list-name">${escapeHtml(list.name)}</span>
+      return `<button type="button" class="popover-list-item${allIn ? ' is-checked' : ''}" data-batch-add-to-list="${escapeHtml(list.id)}">
+        <span class="popover-list-left">
+          <span class="popover-check" aria-hidden="true">${allIn ? '✓' : ''}</span>
+          <span class="popover-list-name">${escapeHtml(list.name)}</span>
+        </span>
         <span class="popover-list-count">${list.chars.length}</span>
       </button>`;
     })
     .join('');
+}
+
+function updateBatchBarHeight() {
+  if (!els.batchBar || els.batchBar.hidden) return;
+  const inner = els.batchBar.querySelector('.batch-bar-inner');
+  const h = inner ? Math.ceil(inner.getBoundingClientRect().height) : Math.ceil(els.batchBar.getBoundingClientRect().height);
+  if (h > 0) {
+    const padBottom = parseFloat(getComputedStyle(els.batchBar).paddingBottom) || 12;
+    document.documentElement.style.setProperty('--batch-bar-h', `${h + Math.ceil(padBottom)}px`);
+  }
 }
 
 function addBatchSelectionToList(listId) {
@@ -2653,7 +2733,7 @@ function syncBatchBar() {
   if (!els.batchBar) return;
   const count = state.batchSelected.size;
   if (els.batchCount) {
-    els.batchCount.textContent = count === 0 ? 'Tap kanji to select' : `${count.toLocaleString()} selected`;
+    els.batchCount.textContent = count === 0 ? 'Tap to select' : `${count.toLocaleString()} selected`;
   }
 
   let learnedSelected = 0;
@@ -2684,6 +2764,8 @@ function syncBatchBar() {
   }
   if (count === 0 && state.batchListPopoverOpen) {
     setBatchListPopoverOpen(false);
+  } else if (state.batchListPopoverOpen) {
+    renderBatchListsPopover();
   }
 
   if (els.btnBatchSelectAll) {
@@ -2692,10 +2774,16 @@ function syncBatchBar() {
       els.btnBatchSelectAll.disabled = true;
     } else {
       const scopeCount = getCurrentScopeTotalCount();
+      const allPicked = isAllCurrentScopeSelected();
       els.btnBatchSelectAll.disabled = scopeCount === 0;
-      els.btnBatchSelectAll.textContent = isAllCurrentScopeSelected() ? 'Clear' : 'Select all';
+      els.btnBatchSelectAll.textContent = allPicked ? 'Clear' : 'Select all';
+      els.btnBatchSelectAll.title = allPicked
+        ? 'Clear selection'
+        : `Select all ${scopeCount.toLocaleString()} kanji in current view`;
     }
   }
+
+  requestAnimationFrame(updateBatchBarHeight);
 }
 
 function setBatchMode(enabled) {
@@ -3637,6 +3725,8 @@ async function applyScannedKanjiToGrid() {
   setActiveSection('browse');
   state.scannedKanji = joyoKanji;
   state.gradeFilter = 'all';
+  state.filterBookmarked = false;
+  state.filterLearned = 'all';
   state.selectedComponents = [];
   state.searchQuery = '';
   els.searchInput.value = '';
@@ -3645,9 +3735,10 @@ async function applyScannedKanjiToGrid() {
   els.gradeFilters.querySelectorAll('.filter-pill').forEach((pill) => {
     const active = pill.dataset.grade === 'all';
     pill.classList.toggle('is-active', active);
-    pill.setAttribute('aria-selected', String(active));
+    pill.setAttribute('aria-pressed', String(active));
   });
 
+  syncStatusFilterPills();
   renderActiveComponentChips();
   applyFiltersAndSort();
   closeScanDialog();
@@ -3662,7 +3753,7 @@ const DRAW_SVG_NS = 'http://www.w3.org/2000/svg';
 const DRAW_VIEWBOX_SIZE = 256;
 const recognizer = new KanjiRecognizer();
 
-function showDrawError(message) {
+function showDrawError(message, { retryFn = null } = {}) {
   if (!els.drawError) return;
   if (!message) {
     els.drawError.hidden = true;
@@ -3670,7 +3761,21 @@ function showDrawError(message) {
     return;
   }
   els.drawError.hidden = false;
-  els.drawError.textContent = message;
+  els.drawError.textContent = '';
+  const span = document.createElement('span');
+  span.textContent = message;
+  els.drawError.appendChild(span);
+  if (typeof retryFn === 'function') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'draw-error-retry';
+    btn.textContent = 'Retry';
+    btn.addEventListener('click', () => {
+      showDrawError('');
+      retryFn();
+    });
+    els.drawError.appendChild(btn);
+  }
 }
 
 function drawPointsToPathD(pts) {
@@ -3752,7 +3857,6 @@ function renderDrawCandidates(chars, { source = 'offline' } = {}) {
         return `<button
           type="button"
           class="draw-cand-chip${idx === 0 ? ' is-top' : ''}"
-          role="listitem"
           data-draw-pick="${safeCh}"
           title="Open ${safeCh}"
         >
@@ -3760,7 +3864,7 @@ function renderDrawCandidates(chars, { source = 'offline' } = {}) {
           <span class="draw-cand-sub">${escapeHtml(sub)}</span>
         </button>`;
       }
-      return `<div class="draw-cand-chip is-non-joyo" role="listitem" title="${safeCh} is outside the 2,136 Jōyō dataset">
+      return `<div class="draw-cand-chip is-non-joyo" title="${safeCh} is outside the 2,136 Jōyō dataset">
         <span class="draw-cand-glyph" lang="ja">${safeCh}</span>
         <span class="draw-cand-sub">Non-Jōyō</span>
       </div>`;
@@ -3892,17 +3996,21 @@ function openDrawDialog() {
     els.drawDialog.showModal();
   }
 
-  ensureRecognizerLoaded()
-    .then(() => {
-      if (els.drawDialog.open && state.drawStrokes.length > 0 && state.drawLastSource === 'offline') {
-        runOfflineDrawRecognition();
-      }
-    })
-    .catch(() => {
-      if (els.drawDialog.open) {
-        showDrawError('Could not load the offline handwriting index. Check your connection and retry.');
-      }
-    });
+  const loadDrawRecognizer = () => {
+    ensureRecognizerLoaded()
+      .then(() => {
+        showDrawError('');
+        if (els.drawDialog.open && state.drawStrokes.length > 0 && state.drawLastSource === 'offline') {
+          runOfflineDrawRecognition();
+        }
+      })
+      .catch(() => {
+        if (els.drawDialog.open) {
+          showDrawError('Could not load the offline handwriting index.', { retryFn: loadDrawRecognizer });
+        }
+      });
+  };
+  loadDrawRecognizer();
 
   // Load remaining grade chunks in background so candidate meanings populate for Grades 2–Secondary
   ensureAllChunksLoaded()
@@ -3965,7 +4073,7 @@ async function downloadAllForOffline() {
     { length: state.strokeShardCount || 64 },
     (_, i) => `data/strokes/${i.toString(16).padStart(2, '0')}.json`
   );
-  const allUrls = [...chunkUrls, ...strokeUrls];
+  const allUrls = [...chunkUrls, ...strokeUrls, 'data/recognizer.json'];
   let done = 0;
 
   els.offlineSyncStatus.textContent = `0 / ${allUrls.length} files`;
@@ -4014,7 +4122,10 @@ function bindInspectorSwipe() {
   let activePointerId = null;
 
   const beginTracking = (clientX, clientY, target) => {
-    if (state.stageMode === 'practice' && target && target.closest('#stage-frame')) {
+    if (
+      (state.stageMode === 'practice' && target && target.closest('#stage-frame')) ||
+      (target && target.closest('#inspector-lists-popover'))
+    ) {
       eligible = false;
       dragging = false;
       return;
@@ -4191,12 +4302,20 @@ function bindZoomPrevention() {
 function bindEvents() {
   bindZoomPrevention();
 
-  // Keep --header-h accurate for desktop sticky inspector & fixed Parts picker
-  updateHeaderHeight();
+  // Keep --header-h and --batch-bar-h accurate for sticky overlays & floating toast
+  const handleLayoutResize = () => {
+    updateHeaderHeight();
+    updateBatchBarHeight();
+    syncMobileInspectorScrollLock();
+  };
+  handleLayoutResize();
   if (typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(updateHeaderHeight).observe(els.header);
+    if (els.batchBar) {
+      new ResizeObserver(updateBatchBarHeight).observe(els.batchBar);
+    }
   }
-  window.addEventListener('resize', updateHeaderHeight, { passive: true });
+  window.addEventListener('resize', handleLayoutResize, { passive: true });
 
   // Progressive rendering + automatic lazy grade chunk loading on scroll
   const observer = new IntersectionObserver(
@@ -4204,7 +4323,14 @@ function bindEvents() {
       if (!entries.some((e) => e.isIntersecting)) return;
       if (state.renderedCount < state.filtered.length) {
         renderNextBatch();
-      } else if (!state.searchQuery.trim() && state.selectedComponents.length === 0 && state.sortBy === 'grade') {
+      } else if (
+        !state.searchQuery.trim() &&
+        !state.filterBookmarked &&
+        state.filterLearned === 'all' &&
+        state.selectedComponents.length === 0 &&
+        state.scannedKanji.length === 0 &&
+        state.sortBy === 'grade'
+      ) {
         loadNextChunkInOrder();
       }
     },
@@ -4399,6 +4525,7 @@ function bindEvents() {
         updateNavButtons();
         return;
       }
+      if (state.listEditMode) return;
       const tile = e.target.closest('.kanji-tile');
       if (tile) {
         selectKanji(tile.dataset.kanji);
@@ -4407,7 +4534,7 @@ function bindEvents() {
 
     els.listKanjiGrid?.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
-      if (e.target.closest('[data-remove-from-list]')) return;
+      if (e.target.closest('[data-remove-from-list]') || state.listEditMode) return;
       const tile = e.target.closest('.kanji-tile');
       if (tile) {
         e.preventDefault();
@@ -4458,7 +4585,7 @@ function bindEvents() {
     els.gradeFilters.querySelectorAll('.filter-pill').forEach((p) => {
       const active = p === pill;
       p.classList.toggle('is-active', active);
-      p.setAttribute('aria-selected', String(active));
+      p.setAttribute('aria-pressed', String(active));
     });
 
     try {
@@ -4482,7 +4609,7 @@ function bindEvents() {
     els.pickerStrokeTabs.querySelectorAll('.picker-stroke-tab').forEach((t) => {
       const active = t === tab;
       t.classList.toggle('is-active', active);
-      t.setAttribute('aria-selected', String(active));
+      t.setAttribute('aria-pressed', String(active));
     });
     renderComponentPicker();
   });
@@ -4531,7 +4658,7 @@ function bindEvents() {
     state.filterLearned = nextMode;
     syncStatusFilterPills();
     applyFiltersAndSort();
-    if (nextMode === 'learned' && state.learnedKanji.size > 0) {
+    if (nextMode === 'unlearned' || (nextMode === 'learned' && state.learnedKanji.size > 0)) {
       await ensureAllChunksLoaded(() => applyFiltersAndSort());
       applyFiltersAndSort();
     }
@@ -4554,6 +4681,7 @@ function bindEvents() {
   // Grid tile click (normal inspector open OR Quick-Mark batch toggle) + long-press to enter Quick-Mark
   let longPressTimer = null;
   let longPressStart = null;
+  let longPressTriggered = false;
   let suppressNextGridClick = false;
 
   const cancelGridLongPress = () => {
@@ -4562,6 +4690,12 @@ function bindEvents() {
       longPressTimer = null;
     }
     longPressStart = null;
+    if (longPressTriggered) {
+      longPressTriggered = false;
+      setTimeout(() => {
+        suppressNextGridClick = false;
+      }, 60);
+    }
   };
 
   els.grid.addEventListener('pointerdown', (e) => {
@@ -4570,16 +4704,15 @@ function bindEvents() {
     if (!tile) return;
     const char = tile.dataset.kanji;
     if (!char) return;
+    longPressTriggered = false;
     longPressStart = { x: e.clientX, y: e.clientY };
     longPressTimer = setTimeout(() => {
       longPressTimer = null;
       longPressStart = null;
+      longPressTriggered = true;
       suppressNextGridClick = true;
       setBatchMode(true);
       toggleBatchPick(char);
-      setTimeout(() => {
-        suppressNextGridClick = false;
-      }, 400);
     }, 450);
   });
 
@@ -4592,7 +4725,7 @@ function bindEvents() {
   els.grid.addEventListener('pointerup', cancelGridLongPress);
   els.grid.addEventListener('pointercancel', cancelGridLongPress);
   els.grid.addEventListener('contextmenu', (e) => {
-    if (state.batchMode && e.target.closest('.kanji-tile')) {
+    if ((state.batchMode || longPressTimer || longPressTriggered) && e.target.closest('.kanji-tile')) {
       e.preventDefault();
     }
   });
@@ -4785,7 +4918,10 @@ function bindEvents() {
     if (!tab) return;
     practice.setGuideMode(tab.dataset.guide);
   });
-  els.btnPracticeReset.addEventListener('click', () => practice.reset());
+  els.btnPracticeReset.addEventListener('click', () => {
+    animator.clear();
+    practice.reset();
+  });
 
   els.stageFrame.addEventListener('click', () => {
     if (!animator.total && state.selectedChar) {
@@ -4939,6 +5075,7 @@ function bindEvents() {
       const hidden = els.aiApiKey.type === 'password';
       els.aiApiKey.type = hidden ? 'text' : 'password';
       els.btnAiToggleKey.textContent = hidden ? 'Hide' : 'Show';
+      els.btnAiToggleKey.setAttribute('aria-pressed', String(hidden));
     });
 
     els.btnAiRemoveKey?.addEventListener('click', handleRemoveAiKeys);
@@ -5009,13 +5146,15 @@ function bindEvents() {
         els.scanDropzone.classList.add('is-dragover');
       });
     });
-    ['dragleave', 'drop'].forEach((evName) => {
-      els.scanDialog.addEventListener(evName, (e) => {
-        e.preventDefault();
+    els.scanDialog.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      if (!e.relatedTarget || !els.scanDialog.contains(e.relatedTarget)) {
         els.scanDropzone.classList.remove('is-dragover');
-      });
+      }
     });
     els.scanDialog.addEventListener('drop', (e) => {
+      e.preventDefault();
+      els.scanDropzone.classList.remove('is-dragover');
       const file = e.dataTransfer?.files?.[0];
       if (file) handleScanFile(file);
     });
@@ -5061,6 +5200,7 @@ function bindEvents() {
       if (!els.scanSaveListPanel) return;
       const willOpen = els.scanSaveListPanel.hidden;
       els.scanSaveListPanel.hidden = !willOpen;
+      els.btnScanToggleNewList.setAttribute('aria-expanded', String(willOpen));
       if (els.scanSaveFeedback) els.scanSaveFeedback.hidden = true;
       if (willOpen) {
         els.scanSaveNewInput?.focus();
@@ -5091,6 +5231,7 @@ function bindEvents() {
       state.scanTargetListId = list.id;
       els.scanSaveNewInput.value = '';
       if (els.scanSaveListPanel) els.scanSaveListPanel.hidden = true;
+      els.btnScanToggleNewList?.setAttribute('aria-expanded', 'false');
       persistLists();
       if (state.activeSection === 'lists') {
         renderListsSection();
@@ -5122,7 +5263,22 @@ function bindEvents() {
     });
     els.drawDialog.addEventListener('cancel', () => {
       abortDrawAiRequest();
+      state.drawActivePointerId = null;
+      state.drawActivePoints = [];
+      if (els.drawActivePath) els.drawActivePath.setAttribute('d', '');
     });
+
+    const cancelDrawStroke = (e) => {
+      if (state.drawActivePointerId !== e.pointerId) return;
+      state.drawActivePointerId = null;
+      state.drawActivePoints = [];
+      if (els.drawActivePath) els.drawActivePath.setAttribute('d', '');
+      try {
+        els.drawPad.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore if capture was already released
+      }
+    };
 
     const finishDrawStroke = (e) => {
       if (state.drawActivePointerId !== e.pointerId) return;
@@ -5179,7 +5335,7 @@ function bindEvents() {
     });
 
     els.drawPad.addEventListener('pointerup', finishDrawStroke);
-    els.drawPad.addEventListener('pointercancel', finishDrawStroke);
+    els.drawPad.addEventListener('pointercancel', cancelDrawStroke);
 
     els.btnDrawUndo?.addEventListener('click', undoDrawStroke);
     els.btnDrawClear?.addEventListener('click', clearDrawCanvas);
@@ -5189,15 +5345,66 @@ function bindEvents() {
       const chip = e.target.closest('[data-draw-pick]');
       if (!chip) return;
       const char = chip.dataset.drawPick;
+      clearDrawCanvas();
       closeDrawDialog();
       selectKanji(char);
     });
   }
 
+  // Dismiss floating popovers / drawers on outside pointerdown
+  document.addEventListener('pointerdown', (e) => {
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+
+    if (
+      state.batchListPopoverOpen &&
+      !target.closest('#batch-list-popover, #btn-batch-add-list')
+    ) {
+      setBatchListPopoverOpen(false);
+    }
+
+    if (
+      state.pickerOpen &&
+      !target.closest('#component-picker, #btn-component-picker')
+    ) {
+      closeComponentPicker();
+    }
+  });
+
+  // Dismiss in-flow panels on click (not pointerdown) so collapsing them
+  // does not shift elements beneath them before pointerup fires click.
+  document.addEventListener('click', (e) => {
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    const isWithin = (...nodes) =>
+      nodes.some((node) => node && (node.contains(target) || path.includes(node)));
+
+    if (
+      state.inspectorListsOpen &&
+      !isWithin(els.inspectorListsPopover, els.btnInspectorLists)
+    ) {
+      setInspectorListsOpen(false);
+    }
+
+    if (
+      els.listSettingsPanel &&
+      !els.listSettingsPanel.hidden &&
+      !isWithin(els.listSettingsPanel, els.btnListSettings)
+    ) {
+      setListSettingsOpen(false);
+    }
+  });
+
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
-    const tag = document.activeElement?.tagName;
+    const activeEl = document.activeElement;
+    const tag = activeEl?.tagName;
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    const isInteractiveFocus = Boolean(
+      activeEl instanceof Element &&
+      activeEl.closest('button, a, [role="button"], [role="tab"], [role="radio"], [tabindex="0"], summary')
+    );
     const modalOpen =
       els.aboutDialog.open ||
       Boolean(els.scanDialog?.open) ||
@@ -5225,6 +5432,8 @@ function bindEvents() {
         els.aboutDialog.close();
       } else if (state.stageFullscreen) {
         setStageFullscreen(false);
+      } else if (state.pickerOpen) {
+        closeComponentPicker();
       } else if (state.batchListPopoverOpen) {
         setBatchListPopoverOpen(false);
       } else if (state.batchMode) {
@@ -5235,8 +5444,10 @@ function bindEvents() {
         closeInspector();
       } else if (els.listSettingsPanel && !els.listSettingsPanel.hidden) {
         setListSettingsOpen(false);
-      } else if (state.pickerOpen) {
-        closeComponentPicker();
+      } else if (els.listCreateForm && !els.listCreateForm.hidden) {
+        showCreateListForm(false);
+      } else if (els.listAddTypeWrap && !els.listAddTypeWrap.hidden) {
+        setListAddTypeOpen(false);
       } else if (document.activeElement === els.searchInput) {
         els.searchInput.blur();
       }
@@ -5254,7 +5465,7 @@ function bindEvents() {
     } else if ((e.key === 'b' || e.key === 'B') && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       toggleKanjiBookmarked(state.selectedChar);
-    } else if (e.key === ' ') {
+    } else if (e.key === ' ' && !isInteractiveFocus) {
       e.preventDefault();
       if (state.stageMode === 'practice') {
         practice.showHint();
@@ -5292,9 +5503,11 @@ function bindEvents() {
 
   // Handle hash navigation
   window.addEventListener('hashchange', () => {
-    const hashChar = decodeURIComponent(location.hash.slice(1));
+    const hashChar = safeDecodeHash();
     if (hashChar) {
       selectKanji(hashChar, { updateHash: false });
+    } else if (state.selectedChar) {
+      closeInspector();
     }
   });
 
@@ -5407,7 +5620,7 @@ async function initLoad() {
     scheduleServiceWorkerRegistration();
 
     // Open kanji from URL hash if provided
-    const initialChar = decodeURIComponent(location.hash.slice(1));
+    const initialChar = safeDecodeHash();
     if (initialChar) {
       selectKanji(initialChar, { updateHash: false });
     }

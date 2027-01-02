@@ -66,7 +66,7 @@
           type="search"
           id="search-input"
           class="search-input"
-          placeholder="Search kanji, meaning, reading, romaji…"
+          placeholder="Kanji, meaning, or reading…"
           autocomplete="off"
           autocapitalize="off"
           spellcheck="false"
@@ -122,15 +122,15 @@
     </div>
 
     <nav class="filter-bar" id="filter-bar" aria-label="Filter kanji by school grade">
-      <div class="filter-scroll" id="grade-filters" role="tablist" aria-label="Grade filter">
-        <button type="button" class="filter-pill is-active" data-grade="all" role="tab" aria-selected="true">All</button>
-        <button type="button" class="filter-pill" data-grade="1" role="tab" aria-selected="false">Grade 1</button>
-        <button type="button" class="filter-pill" data-grade="2" role="tab" aria-selected="false">Grade 2</button>
-        <button type="button" class="filter-pill" data-grade="3" role="tab" aria-selected="false">Grade 3</button>
-        <button type="button" class="filter-pill" data-grade="4" role="tab" aria-selected="false">Grade 4</button>
-        <button type="button" class="filter-pill" data-grade="5" role="tab" aria-selected="false">Grade 5</button>
-        <button type="button" class="filter-pill" data-grade="6" role="tab" aria-selected="false">Grade 6</button>
-        <button type="button" class="filter-pill" data-grade="8" role="tab" aria-selected="false">Secondary</button>
+      <div class="filter-scroll" id="grade-filters" role="group" aria-label="Grade filter">
+        <button type="button" class="filter-pill is-active" data-grade="all" aria-pressed="true">All</button>
+        <button type="button" class="filter-pill" data-grade="1" aria-pressed="false">Grade 1</button>
+        <button type="button" class="filter-pill" data-grade="2" aria-pressed="false">Grade 2</button>
+        <button type="button" class="filter-pill" data-grade="3" aria-pressed="false">Grade 3</button>
+        <button type="button" class="filter-pill" data-grade="4" aria-pressed="false">Grade 4</button>
+        <button type="button" class="filter-pill" data-grade="5" aria-pressed="false">Grade 5</button>
+        <button type="button" class="filter-pill" data-grade="6" aria-pressed="false">Grade 6</button>
+        <button type="button" class="filter-pill" data-grade="8" aria-pressed="false">Secondary</button>
       </div>
 
       <div class="filter-meta">
@@ -226,17 +226,17 @@
   <section class="component-picker" id="component-picker" hidden aria-label="Filter kanji by visual components">
     <div class="component-picker-inner">
       <div class="picker-header">
-        <div class="picker-stroke-tabs" id="picker-stroke-tabs" role="tablist" aria-label="Filter components by stroke count">
-          <button type="button" class="picker-stroke-tab is-active" data-strokes="all" role="tab" aria-selected="true">All</button>
-          <button type="button" class="picker-stroke-tab" data-strokes="1" role="tab" aria-selected="false">1</button>
-          <button type="button" class="picker-stroke-tab" data-strokes="2" role="tab" aria-selected="false">2</button>
-          <button type="button" class="picker-stroke-tab" data-strokes="3" role="tab" aria-selected="false">3</button>
-          <button type="button" class="picker-stroke-tab" data-strokes="4" role="tab" aria-selected="false">4</button>
-          <button type="button" class="picker-stroke-tab" data-strokes="5" role="tab" aria-selected="false">5</button>
-          <button type="button" class="picker-stroke-tab" data-strokes="6" role="tab" aria-selected="false">6</button>
-          <button type="button" class="picker-stroke-tab" data-strokes="7" role="tab" aria-selected="false">7</button>
-          <button type="button" class="picker-stroke-tab" data-strokes="8" role="tab" aria-selected="false">8</button>
-          <button type="button" class="picker-stroke-tab" data-strokes="9+" role="tab" aria-selected="false">9+</button>
+        <div class="picker-stroke-tabs" id="picker-stroke-tabs" role="group" aria-label="Filter components by stroke count">
+          <button type="button" class="picker-stroke-tab is-active" data-strokes="all" aria-pressed="true">All</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="1" aria-pressed="false">1</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="2" aria-pressed="false">2</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="3" aria-pressed="false">3</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="4" aria-pressed="false">4</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="5" aria-pressed="false">5</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="6" aria-pressed="false">6</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="7" aria-pressed="false">7</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="8" aria-pressed="false">8</button>
+          <button type="button" class="picker-stroke-tab" data-strokes="9+" aria-pressed="false">9+</button>
         </div>
 
         <div class="picker-actions">
@@ -254,7 +254,7 @@
     <main class="grid-column" id="main-content">
       <!-- Browse Section -->
       <div id="browse-view">
-        <div class="kanji-grid" id="kanji-grid" role="list" aria-label="Kanji characters"></div>
+        <div class="kanji-grid" id="kanji-grid" role="group" aria-label="Kanji characters"></div>
 
         <div class="grid-footer" id="grid-footer" hidden>
           <span class="grid-footer-status" id="grid-footer-status"></span>
@@ -448,7 +448,7 @@
                   type="search"
                   id="list-add-input"
                   class="search-input list-add-input"
-                  placeholder="Search meaning, reading, or paste Japanese text…"
+                  placeholder="Search or paste kanji / text…"
                   autocomplete="off"
                   autocapitalize="off"
                   spellcheck="false"
@@ -489,7 +489,7 @@
 
     <div class="inspector-backdrop" id="inspector-backdrop" hidden></div>
 
-    <aside class="inspector" id="inspector" aria-label="Kanji stroke animation and details" aria-hidden="true">
+    <aside class="inspector" id="inspector" aria-label="Kanji stroke animation and details" aria-hidden="true" inert>
       <div class="inspector-handle" id="inspector-handle" aria-hidden="true"><span></span></div>
       <div class="inspector-topbar">
         <div class="inspector-nav">
@@ -769,7 +769,7 @@
         <p class="offline-desc">Grades, strokes, and examples are cached automatically as you browse. You can also save all 2,136 kanji at once for offline use (~1.7 MB).</p>
         <div class="offline-actions">
           <button type="button" id="btn-offline-sync" class="btn-secondary">Download all for offline</button>
-          <span class="offline-status" id="offline-sync-status"></span>
+          <span class="offline-status" id="offline-sync-status" aria-live="polite"></span>
         </div>
       </div>
 
@@ -778,6 +778,8 @@
         <li><kbd>/</kbd> Focus search</li>
         <li><kbd>Space</kbd> Play / pause or hint</li>
         <li><kbd>&larr;</kbd> <kbd>&rarr;</kbd> Previous / next kanji</li>
+        <li><kbd>L</kbd> Mark kanji learned</li>
+        <li><kbd>B</kbd> Bookmark kanji</li>
         <li><kbd>F</kbd> Toggle full screen</li>
         <li><kbd>Esc</kbd> Exit full screen / close</li>
       </ul>
@@ -887,7 +889,7 @@
         <div class="settings-step-head">
           <span class="step-badge">2</span>
           <label class="settings-step-title" for="ai-api-key">Add API Key</label>
-          <button type="button" id="btn-ai-toggle-key" class="picker-link-btn scan-inline-btn settings-step-action">Show</button>
+          <button type="button" id="btn-ai-toggle-key" class="picker-link-btn scan-inline-btn settings-step-action" aria-pressed="false">Show</button>
         </div>
 
         <input
@@ -938,7 +940,7 @@
           aria-label="Custom model ID"
         >
 
-        <p class="scan-privacy-note" id="ai-settings-status"></p>
+        <p class="scan-privacy-note" id="ai-settings-status" aria-live="polite"></p>
       </div>
 
       <!-- Unlocked AI Tools Callout (shown only once API key is set) -->
@@ -1021,7 +1023,7 @@
       <!-- Extraction Results -->
       <div class="scan-results" id="scan-results" hidden>
         <div class="scan-results-header">
-          <h3 class="scan-results-title" id="scan-results-title">Extracted Kanji</h3>
+          <h3 class="scan-results-title" id="scan-results-title" aria-live="polite">Extracted Kanji</h3>
           <div class="scan-results-actions">
             <button type="button" id="btn-scan-save-list" class="ctrl-btn ctrl-standalone scan-apply-btn" hidden>
               Add All
@@ -1036,7 +1038,7 @@
         <div class="scan-target-bar" id="scan-target-bar" hidden>
           <span class="scan-target-label">Add to list</span>
           <select id="scan-target-select" class="scan-input scan-target-select" aria-label="Target list for adding scanned kanji"></select>
-          <button type="button" id="btn-scan-toggle-new-list" class="picker-link-btn scan-inline-btn">+ New</button>
+          <button type="button" id="btn-scan-toggle-new-list" class="picker-link-btn scan-inline-btn" aria-expanded="false" aria-controls="scan-save-list-panel">+ New</button>
         </div>
 
         <!-- Inline New List form inside Scan Results -->
@@ -1053,7 +1055,7 @@
             >
             <button type="submit" class="ctrl-btn ctrl-primary scan-apply-btn">Create</button>
           </form>
-          <span class="scan-save-feedback" id="scan-save-feedback" hidden></span>
+          <span class="scan-save-feedback" id="scan-save-feedback" aria-live="polite" hidden></span>
         </div>
 
         <div class="scan-kanji-grid" id="scan-kanji-grid" role="list" aria-label="Extracted kanji characters"></div>
@@ -1080,10 +1082,10 @@
       <!-- Live Candidate Strip (positioned above pad so hand never covers results) -->
       <div class="draw-candidates-wrap">
         <div class="draw-candidates-head">
-          <span class="draw-results-label" id="draw-results-label">Draw a kanji below</span>
+          <span class="draw-results-label" id="draw-results-label" aria-live="polite">Draw a kanji below</span>
           <span class="draw-results-badge" id="draw-results-badge" hidden>Offline</span>
         </div>
-        <div class="draw-candidates" id="draw-candidates" role="list" aria-label="Matching kanji candidates">
+        <div class="draw-candidates" id="draw-candidates" role="group" aria-label="Matching kanji candidates">
           <span class="draw-candidates-empty">Matches appear live as you draw each stroke.</span>
         </div>
       </div>
@@ -1134,28 +1136,28 @@
   <div class="batch-bar" id="batch-bar" hidden role="region" aria-label="Quick-Mark batch actions">
     <!-- Add Selected Kanji to List Popover (anchored above batch bar) -->
     <div class="batch-list-popover" id="batch-list-popover" hidden role="dialog" aria-label="Add selected kanji to a list">
-      <div class="inspector-lists-head">
-        <span class="inspector-lists-title">Add selected to list</span>
-        <button type="button" id="btn-close-batch-lists" class="nav-btn nav-btn-xs" aria-label="Close list picker">&times;</button>
+      <div class="popover-header">
+        <span class="popover-title">Add selected to list</span>
+        <button type="button" id="btn-close-batch-lists" class="picker-link-btn" aria-label="Close list picker">Done</button>
       </div>
-      <div class="inspector-lists-items" id="batch-lists-items"></div>
+      <div class="popover-list-items" id="batch-lists-items"></div>
       <form class="popover-new-list-form" id="batch-new-list-form">
         <input
           type="text"
           id="batch-new-list-input"
-          class="popover-new-list-input"
+          class="scan-input popover-new-list-input"
           maxlength="60"
           placeholder="New list name…"
           autocomplete="off"
           aria-label="Create new list with selected kanji"
         >
-        <button type="submit" class="popover-new-list-btn">Create</button>
+        <button type="submit" class="ctrl-btn ctrl-primary popover-create-btn">Create</button>
       </form>
     </div>
 
     <div class="batch-bar-inner">
       <div class="batch-bar-top">
-        <span class="batch-count" id="batch-count" aria-live="polite">Tap kanji to select</span>
+        <span class="batch-count" id="batch-count" aria-live="polite">Tap to select</span>
         <div class="batch-bar-top-actions">
           <button type="button" id="btn-batch-select-all" class="batch-link-btn">Select all</button>
           <button type="button" id="btn-batch-grades" class="batch-link-btn batch-grades-btn">By Grade</button>
